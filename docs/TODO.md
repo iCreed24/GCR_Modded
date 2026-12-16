@@ -454,8 +454,10 @@ Still open:
 
 - **[GC200] Flash shots fail on one user's unit** ([issue #2](https://github.com/simoneluconi/GalaxyCameraRevived/issues/2), release 20261115): with the flash raised and on, the shot hangs a few seconds, then GC Camera says "Could not save the photo" or crashes. That toast means the HAL delivered a picture that could not be written, so the ISP probably returned a bad JPEG.
   - **Not reproduced on our GC200** (2026-12-16): Auto and On, the flash raised before and after opening the app, two flash shots in a row, RAW+JPEG. It fired (EXIF Flash 9/25) and saved every time; the strobe charged within a second of being raised.
-  - Suspects: the unit's flash circuit (an old strobe capacitor that no longer charges), or another ISP firmware than D16FLHB03DA. The reporter was asked for stock behaviour, RAW and mode, microSD, a logcat and `rear_camfw`.
-  - If the ISP is the cause, the HAL could check the JPEG it gets (SOI/EOI) and report a capture error instead of a broken picture.
+  - The reporter's answers: the flash worked on stock; same ISP firmware D16FLHB03DA; after a factory reset there are no more crashes or save failures, but the flash still does not light. Their logcat (5 shots, M and Auto, JPEG and RAW+JPEG) matches ours exactly: the ISP sees the flash up, charges it within a second (`strobe charge 0` → `1`) and reports it fired on every shot (EXIF Flash 9/25).
+  - The one difference: their board is `system_rev` 15, ours 21. Samsung's GC200 kernel has nothing revision-specific for the strobe: its `system_rev >= 14` checks are only in the ISP firmware-update path, and the strobe has no AP-side GPIO or regulator (the ISP drives it; `STR_PU_DET_18V` only reports the pop-up).
+  - Asked next: whether the charge whine is audible and whether a dark-room shot comes out lit. If the circuit charges but does not fire, compare the ISP's strobe settings that Samsung's stock HAL writes with ours.
+  - If the ISP ever returns a broken JPEG, the HAL could check it (SOI/EOI) and report a capture error instead.
 
 - **A failed lens-off left the lens out** (2026-11-02): after a HAL hang the ISP ignored lens-off (LENS 0x28 stayed 0xC4) and was powered down with the lens extended. Recovered then by opening and closing the camera normally.
   - **Fixed and verified 2026-11-04** (kernel 14e17036 + e5a7cf0d). `m9mo_lens_off_or_reset()`, called by `m9mo_remove` and `m9mo_shutdown`, handles a failed lens-off this way:

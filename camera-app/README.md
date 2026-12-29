@@ -1,5 +1,9 @@
 # GC Camera
 
+## GC Camera Films — EK-GC200
+
+This branch includes the film-focused side-by-side app for the Galaxy Camera 2. Start with the [daily-use guide](GC-CAMERA-FILMS-USER-GUIDE.md), [release candidate notes](FILM-SIMULATIONS-V1.16-RC1.md) and [calibration sample guide](GC2-COLOR-CALIBRATION-SAMPLES.md). For the Films app, build **filmTrial** (not assembleRelease); the original upstream camera instructions below are retained.
+
 A camera app for the Samsung Galaxy Camera EK-GC100 running LineageOS 21. It drives the M9MO ISP through the camera HAL in `device/samsung/gd1/camera`:
 - the 21x optical zoom from the physical lever;
 - half-press focus and full-press shutter;

@@ -154,12 +154,52 @@
         android:paddingEnd="6dp"
         android:paddingBottom="6dp">
 
-        <com.simoneluconi.gccamera.ui.widget.NegativeTabView
-            android:id="@+id/btn_film"
+        <!-- One reflective-LCD-style instrument, with independent touch targets. -->
+        <LinearLayout
+            android:id="@+id/instrument"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:clickable="true"
-            android:focusable="true" />
+            android:layout_height="0dp"
+            android:layout_weight="7"
+            android:orientation="vertical"
+            android:padding="3dp"
+            android:background="#A5AE8D">
+
+            <com.simoneluconi.gccamera.ui.widget.NegativeTabView
+                android:id="@+id/btn_film"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <com.simoneluconi.gccamera.ui.widget.ValueRowView
+                android:id="@+id/row_shutter"
+                android:focusable="true"
+                android:clickable="true"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <com.simoneluconi.gccamera.ui.widget.ValueRowView
+                android:id="@+id/row_aperture"
+                android:focusable="true"
+                android:clickable="true"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <com.simoneluconi.gccamera.ui.widget.ValueRowView
+                android:id="@+id/row_iso"
+                android:focusable="true"
+                android:clickable="true"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <com.simoneluconi.gccamera.ui.widget.ExposureMeterView
+                android:id="@+id/meter"
+                android:layout_width="match_parent"
+                android:layout_height="42dp" />
+        </LinearLayout>
 
         <com.simoneluconi.gccamera.ui.widget.NegativeTabView
             android:id="@+id/btn_advance"
@@ -176,48 +216,14 @@
             android:layout_height="32dp"
             android:layout_marginTop="5dp" />
 
-        <!-- Compact exposure readout bank and shared detented adjustment wheel. -->
-        <com.simoneluconi.gccamera.ui.widget.ValueRowView
-            android:id="@+id/row_shutter"
-            android:focusable="true"
-            android:clickable="true"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="5dp"
-            android:layout_weight="1" />
-
-        <com.simoneluconi.gccamera.ui.widget.ValueRowView
-            android:id="@+id/row_aperture"
-            android:focusable="true"
-            android:clickable="true"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="0dp"
-            android:layout_weight="1" />
-
-        <com.simoneluconi.gccamera.ui.widget.ValueRowView
-            android:id="@+id/row_iso"
-            android:focusable="true"
-            android:clickable="true"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="0dp"
-            android:layout_weight="1" />
-
         <com.simoneluconi.gccamera.ui.widget.ExposureWheelView
             android:id="@+id/exposure_wheel"
             android:focusable="true"
             android:clickable="true"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="2.8" />
-
-        <!-- Compensation control in P/A/S, exposure meter in M -->
-        <com.simoneluconi.gccamera.ui.widget.ExposureMeterView
-            android:id="@+id/meter"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginTop="4dp" />
+            android:layout_weight="2.2"
+            android:visibility="gone" />
 
         <!-- RAW is a setting and the flash chip sits on the viewfinder: easy to touch by accident -->
         <LinearLayout

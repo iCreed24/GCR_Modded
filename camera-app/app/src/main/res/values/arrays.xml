@@ -109,4 +109,12 @@
         <item>metering</item><item>wb</item><item>af_area</item><item>focus</item><item>drive</item>
         <item>bracket_ev</item><item>timer</item><item>film</item><item>ois</item><item>aspect</item>
     </string-array>
+    <string-array name="lcd_style_entries">
+        <item>Reflective olive</item>
+        <item>Amber backlight</item>
+    </string-array>
+    <string-array name="lcd_style_values" translatable="false">
+        <item>olive</item>
+        <item>amber</item>
+    </string-array>
 </resources>

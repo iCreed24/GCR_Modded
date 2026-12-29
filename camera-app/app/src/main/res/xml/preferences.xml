@@ -77,6 +77,14 @@
 
     <PreferenceScreen app:key="tab_display">
         <ListPreference app:layout="@layout/camera_preference"
+            app:defaultValue="olive"
+            app:entries="@array/lcd_style_entries"
+            app:entryValues="@array/lcd_style_values"
+            app:iconSpaceReserved="false"
+            app:key="lcd_style"
+            app:title="@string/pref_lcd_style"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="classic"
             app:entries="@array/hud_style_entries"
             app:entryValues="@array/hud_style_values"

@@ -27,7 +27,6 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     var contentRotation=0f
         set(v) { if(field!=v) { field=v; invalidate() } }
 
-    private val recess=fillPaint(R.color.slr_recess)
     private val highlight=fillPaint(R.color.slr_control)
     private val line=strokePaint(R.color.slr_border,1f)
     private val index=fillPaint(R.color.slr_amber)
@@ -36,6 +35,22 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val digits=textPaint(17f,R.color.slr_ink,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
     private val selectedDigits=textPaint(18f,R.color.slr_amber,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
     private val digitsAuto=textPaint(17f,R.color.slr_ink,false,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
+    private val segments=Paint(Paint.ANTI_ALIAS_FLAG)
+    var lcdPalette=InstrumentPalette.OLIVE
+        set(v) { field=v; applyPalette(); invalidate() }
+
+    init { applyPalette() }
+    private fun applyPalette() {
+        highlight.color=lcdPalette.selection
+        line.color=lcdPalette.rule
+        index.color=lcdPalette.ink
+        title.color=lcdPalette.muted
+        titleActive.color=lcdPalette.ink
+        digits.color=lcdPalette.ink
+        selectedDigits.color=lcdPalette.ink
+        digitsAuto.color=lcdPalette.ink
+        segments.color=lcdPalette.ink
+    }
     private var downX=0f
     private var lastX=0f
     private var stepped=false
@@ -48,7 +63,6 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     override fun onDraw(c: Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
         if(wheelSelected || dragging) c.drawRect(0f,0f,w,h,highlight)
-        else c.drawRect(0f,0f,w,h,recess)
         c.drawLine(dp(5f),h-dp(1f),w-dp(5f),h-dp(1f),line)
         if(wheelSelected) c.drawRect(0f,dp(3f),dp(2f),h-dp(3f),index)
         c.save()
@@ -60,10 +74,13 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
             val labelWidth=l.measureText(engravedLabel)
             c.drawText(engravedLabel,pad,centreBaseline(l,h/2),l)
             val x=w-pad
-            val fit=((w-2*pad-labelWidth-dp(5f))/p.measureText(value).coerceAtLeast(1f)).coerceIn(.35f,1f)
-            c.save(); c.scale(fit,fit,x,h/2)
-            c.drawText(value,x,centreBaseline(p,h/2),p)
-            c.restore()
+            val room=(w-2*pad-labelWidth-dp(5f)).coerceAtLeast(1f)
+            if(!LcdDigits.draw(c,value,x,h/2,room,minOf(h*.68f,dp(23f)),segments)) {
+                val fit=(room/p.measureText(value).coerceAtLeast(1f)).coerceAtMost(1f)
+                c.save(); c.scale(fit,fit,x,h/2)
+                c.drawText(value,x,centreBaseline(p,h/2),p)
+                c.restore()
+            }
         } else {
             // Narrow rotated register: readout and title turn together, inside the original view.
             val fit=((h-dp(4f))/maxOf(l.measureText(engravedLabel),p.measureText(value),1f)).coerceAtMost(1f)

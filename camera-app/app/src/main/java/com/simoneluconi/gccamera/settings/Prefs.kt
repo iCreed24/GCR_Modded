@@ -32,6 +32,7 @@ class Prefs(private val context: Context) {
             .putString("stock_reference",clean.referenceId).apply()
     }
 
+    val lcdAmber get() = sp.getString("lcd_style","olive")=="amber"
     val hudStyle get() = sp.getString("hud_style","classic").orEmpty().takeIf { it in setOf("classic","minimal","technical") } ?: "classic"
     val showHistogram get() = hudStyle=="technical" || (hudStyle=="classic" && histogram)
     val dialDetent get() = sp.getString("dial_detent","18")?.toFloatOrNull()?.takeIf { it in listOf(12f,18f,30f) } ?: 18f

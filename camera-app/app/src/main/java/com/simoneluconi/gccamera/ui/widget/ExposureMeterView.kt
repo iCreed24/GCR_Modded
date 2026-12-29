@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -69,9 +68,19 @@ class ExposureMeterView(context: Context, attrs: AttributeSet?) : View(context, 
     private val markerHollow = strokePaint(R.color.slr_amber, 1.5f)
     private val valuePaint = textPaint(10f, R.color.slr_ink, true, Paint.Align.RIGHT)
     private val path = Path()
-    private val rect = RectF()
-    private val bg = fillPaint(R.color.slr_recess)
-    private val border = strokePaint(R.color.slr_border, 1f)
+    var lcdPalette=InstrumentPalette.OLIVE
+        set(v) { field=v; applyPalette(); invalidate() }
+    init { applyPalette() }
+    private fun applyPalette() {
+        titlePaint.color=lcdPalette.muted
+        numberPaint.color=lcdPalette.muted
+        tick.color=lcdPalette.muted
+        tickMajor.color=lcdPalette.ink
+        marker.color=lcdPalette.ink
+        markerOut.color=0xFF772A1E.toInt()
+        markerHollow.color=lcdPalette.ink
+        valuePaint.color=lcdPalette.ink
+    }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!interactive) return false
@@ -112,11 +121,6 @@ class ExposureMeterView(context: Context, attrs: AttributeSet?) : View(context, 
         val h = height.toFloat()
         val pad = dp(8f)
         val top = dp(12f)
-        if (interactive) {
-            rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
-            c.drawRoundRect(rect, dp(2f), dp(2f), bg)
-            c.drawRoundRect(rect, dp(2f), dp(2f), border)
-        }
         val quarter = quarterOf(contentRotation)
         val vertical = quarter % 2 == 1
         // Held vertically anticlockwise, the screen's left is the user's top: +3 goes there

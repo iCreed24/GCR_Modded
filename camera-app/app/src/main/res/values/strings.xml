@@ -229,4 +229,10 @@
     <string name="library_export_failed">Could not export recipe.</string>
     <string name="library_chip">FILM  •  %1$s</string>
     <string name="library_import_saved">Recipe imported into the library.</string>
+    <string name="library_shelf">Film shelf</string>
+    <string name="library_looks_short">Looks</string>
+    <string name="library_recipes_short">Recipes</string>
+    <string name="library_new_short">+ New</string>
+    <string name="library_done">Done</string>
+    <string name="library_loaded">Loaded: %1$s</string>
 </resources>

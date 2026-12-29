@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FF151719</color>
-    <color name="surface">#FF202326</color>
-    <color name="surface_variant">#FF2B2E31</color>
+    <color name="background">#FF191917</color>
+    <color name="surface">#FF25241F</color>
+    <color name="surface_variant">#FF302E28</color>
     <color name="on_surface">#FFF1EEE6</color>
-    <color name="on_surface_muted">#FFA5A39B</color>
-    <color name="outline">#FF383B3E</color>
+    <color name="on_surface_muted">#FFB8B0A0</color>
+    <color name="outline">#FF514B40</color>
     <color name="accent">#FFEAB365</color>
     <color name="on_accent">#FF261C11</color>
     <color name="ok">#FF4ADE80</color>
     <color name="warning">#FFFBBF24</color>
     <color name="error">#FFF87171</color>
-    <color name="status_bar_bg">#E6191B1D</color>
+    <color name="status_bar_bg">#E6191917</color>
 </resources>

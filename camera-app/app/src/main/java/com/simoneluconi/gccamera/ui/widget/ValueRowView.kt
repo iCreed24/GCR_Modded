@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import com.simoneluconi.gccamera.R
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -17,10 +19,13 @@ import kotlin.math.abs
  */
 class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
+    private var engravedLabel = ""
+
     var label = ""
         set(v) {
             if (field != v) {
                 field = v
+                engravedLabel = v.uppercase(Locale.ROOT)
                 invalidate()
             }
         }
@@ -60,15 +65,16 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val bg = fillPaint(R.color.surface)
     private val bgDrag = fillPaint(R.color.surface_variant)
     private val border = strokePaint(R.color.outline, 1f)
-    private val labelPaint = textPaint(11f, R.color.on_surface_muted)
-    private val labelCentred = textPaint(11f, R.color.on_surface_muted, false, Paint.Align.CENTER)
+    private val dialTick = strokePaint(R.color.on_surface_muted, 0.8f)
+    private val labelPaint = textPaint(10f, R.color.on_surface_muted, true)
+    private val labelCentred = textPaint(10f, R.color.on_surface_muted, true, Paint.Align.CENTER)
     private val valuePaint = textPaint(19f, R.color.on_surface, true, Paint.Align.RIGHT)
     private val valueMuted = textPaint(17f, R.color.on_surface_muted, false, Paint.Align.RIGHT)
-    private val valueCentred = textPaint(21f, R.color.on_surface, true, Paint.Align.CENTER)
-    private val valueMutedCentred = textPaint(21f, R.color.on_surface_muted, false, Paint.Align.CENTER)
+    private val valueCentred = textPaint(21f, R.color.on_surface, true, Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
+    private val valueMutedCentred = textPaint(21f, R.color.on_surface_muted, false, Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
     private val chevron = textPaint(15f, R.color.accent, true, Paint.Align.CENTER)
     private val rect = RectF()
-    private val radius = dp(10f)
+    private val radius = dp(2f)
     private val stepPx = dp(22f)
     private var downX = 0f
     private var lastStepX = 0f
@@ -92,9 +98,9 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
         // when a smaller display leaves insufficient row height.
         if (h >= dp(42f)) {
             val cx=w/2
-            c.drawText(label,cx,centreBaseline(labelCentred,h*.25f),labelCentred)
+            c.drawText(engravedLabel,cx,centreBaseline(labelCentred,h*.23f),labelCentred)
             val p=if(active) valueCentred else valueMutedCentred
-            val vy=h*.66f
+            val vy=h*.62f
             val room=w-dp(if(active) 38f else 12f)
             val scale=(room/p.measureText(value).coerceAtLeast(1f)).coerceIn(.4f,1f)
             c.save(); c.scale(scale,scale,cx,vy)
@@ -104,6 +110,12 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
             if(active) {
                 c.drawText("‹",dp(12f),centreBaseline(chevron,vy),chevron)
                 c.drawText("›",w-dp(12f),centreBaseline(chevron,vy),chevron)
+                // Engraved grip marks denote the existing horizontal step gesture.
+                val tickY=h-dp(4f)
+                for(i in -3..3) {
+                    val x=cx+i*dp(5f)
+                    c.drawLine(x,tickY-dp(if(i==0) 3f else 1.5f),x,tickY,dialTick)
+                }
             }
             return
         }
@@ -126,7 +138,7 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
         val top = h / 2 - w / 2
         val bottom = h / 2 + w / 2
         val label = top + dp(if (active) 34f else 22f)
-        c.drawText(this.label, cx, centreBaseline(labelCentred, label), labelCentred)
+        c.drawText(engravedLabel, cx, centreBaseline(labelCentred, label), labelCentred)
         val paint = if (active) valueCentred else valueMutedCentred
         val vy = h / 2 + dp(8f)
         // "1/1000" at 17sp is wider than the row is tall

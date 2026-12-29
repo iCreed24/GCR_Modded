@@ -114,8 +114,8 @@ class ExposureMeterView(context: Context, attrs: AttributeSet?) : View(context, 
         val top = dp(12f)
         if (interactive) {
             rect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
-            c.drawRoundRect(rect, dp(10f), dp(10f), bg)
-            c.drawRoundRect(rect, dp(10f), dp(10f), border)
+            c.drawRoundRect(rect, dp(2f), dp(2f), bg)
+            c.drawRoundRect(rect, dp(2f), dp(2f), border)
         }
         val quarter = quarterOf(contentRotation)
         val vertical = quarter % 2 == 1

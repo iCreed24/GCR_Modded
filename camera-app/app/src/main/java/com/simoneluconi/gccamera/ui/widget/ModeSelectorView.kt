@@ -41,10 +41,11 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
             }
         }
 
-    private val bg = fillPaint(R.color.surface_variant)
+    private val bg = fillPaint(R.color.surface)
+    private val rule = strokePaint(R.color.outline, 1f)
     private val sel = fillPaint(R.color.accent)
     private val text = textPaint(14f, R.color.on_surface, true, Paint.Align.CENTER)
-    private val textSel = textPaint(14f, R.color.on_accent, true, Paint.Align.CENTER)
+    private val textSel = textPaint(14f, R.color.accent, true, Paint.Align.CENTER)
     private val rect = RectF()
     private val inset = dp(3f)
 
@@ -60,13 +61,16 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
         if (labels.isEmpty() || edges.size != labels.size + 1) return
         val h = height.toFloat()
         rect.set(0f, 0f, width.toFloat(), h)
-        c.drawRoundRect(rect, dp(9f), dp(9f), bg)
+        c.drawRoundRect(rect, dp(2f), dp(2f), bg)
+        rect.inset(.5f,.5f)
+        c.drawRoundRect(rect,dp(2f),dp(2f),rule)
         val baseline = centreBaseline(text, h / 2)
         for (i in labels.indices) {
             if (i == selected) {
-                rect.set(edges[i] + inset, inset, edges[i + 1] - inset, h - inset)
-                c.drawRoundRect(rect, dp(7f), dp(7f), sel)
+                // Index mark on the exposure-mode dial, rather than a filled app tab.
+                c.drawRect(edges[i] + inset, h-dp(4f), edges[i+1]-inset, h-dp(1f), sel)
             }
+            if(i>0) c.drawLine(edges[i],dp(9f),edges[i],h-dp(9f),rule)
             val cx = (edges[i] + edges[i + 1]) / 2
             val p = if (i == selected) textSel else text
             c.save()

@@ -319,6 +319,20 @@ int main(int argc,char** argv) {
     }
     jpeg_finish_compress(&c); jpeg_destroy_compress(&c);
     unsigned char* out=nullptr; unsigned long len=0;
+    // Neutral JPEG with date must remain color and preserve dimensions; monochrome
+    // date must stay one channel. Invalid stamp input must never yield an output.
+    for(int style:{0,1}) {
+        assert(filmJpeg(input,size,style,95,&out,&len,nullptr,nullptr,nullptr,true,"26.12.29",6));
+        jpeg_decompress_struct stamped{};jpeg_error_mgr ste{};
+        stamped.err=jpeg_std_error(&ste);jpeg_create_decompress(&stamped);
+        jpeg_mem_src(&stamped,out,len);assert(jpeg_read_header(&stamped,TRUE)==JPEG_HEADER_OK);
+        assert(stamped.num_components==(style==0?3:1));
+        assert(stamped.image_width==4608 && stamped.image_height==3456);
+        jpeg_destroy_decompress(&stamped);free(out);out=nullptr;
+    }
+    assert(!filmJpeg(input,size,0,95,&out,&len,nullptr,nullptr,nullptr,true,"bad-date",1));
+    assert(out==nullptr);
+    assert(!filmJpeg(input,size,0,95,&out,&len));
     assert(filmJpeg(input,size,1,95,&out,&len) && len>65536);
     jpeg_decompress_struct d{}; jpeg_error_mgr de{}; d.err=jpeg_std_error(&de);
     jpeg_create_decompress(&d); jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);

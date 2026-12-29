@@ -840,7 +840,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         choices.add("Film lab / archive" to {showRollArchive()})
         if(roll==null) choices.add("Back to film shelf" to {showFilmLibrary()})
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
-            .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"} ?: "Film lab")
+            .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"+if(it.dateImprint)" · DATE" else ""} ?: "Film lab")
             .setItems(choices.map {it.first}.toTypedArray()) {d,which->d.dismiss();main.post {if(rollAvailable())choices[which].second()}}
             .setNegativeButton(android.R.string.cancel,null).create()
         rollDialog(dialog)
@@ -852,7 +852,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val box=android.widget.LinearLayout(this).apply {orientation=android.widget.LinearLayout.VERTICAL;setPadding(16,8,16,8)}
         val name=android.widget.EditText(this).apply {setSingleLine(true);setText(label.take(40));filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
         val manual=android.widget.CheckBox(this).apply {text="Require manual film advance"}
-        box.addView(name); box.addView(manual)
+        val date=android.widget.CheckBox(this).apply {text="Date imprint on developed photos (YY.MM.DD)"}
+        box.addView(name); box.addView(manual); box.addView(date)
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
             .setTitle("Load 36 · $label").setView(box)
             .setMessage("Film locked; negatives kept on selected storage. No review until development. App removal may delete negatives.")
@@ -860,7 +861,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         rollDialog(dialog)
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             try {
-                activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked)
+                activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked,date.isChecked)
                 setShot(shot);hideReview();clearLastShot();refreshRollCounter();refreshFormat();dialog.dismiss()
             } catch(e:Exception) {rollToast("Cannot load roll; enter a valid name")}
         }

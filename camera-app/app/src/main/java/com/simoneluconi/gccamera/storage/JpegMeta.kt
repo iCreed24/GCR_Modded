@@ -100,7 +100,8 @@ object JpegMeta {
 
     /** Copy capture-time EXIF and XMP from the negative, without recompressing metadata
      * or retaining an ungraded thumbnail. Native rendering preserves dimensions. */
-    fun writeDeveloped(out: OutputStream, negative: ByteArray, graded: ByteArray) {
+    fun writeDeveloped(out: OutputStream, negative: ByteArray, graded: ByteArray, imprintDate: String? = null) {
+        require(imprintDate==null || imprintDate.matches(Regex("[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}")))
         val src=parse(graded)
         val original=parse(negative)
         require(src.width==original.width && src.height==original.height)
@@ -111,7 +112,8 @@ object JpegMeta {
                 startsWith(payload,0,EXIF_ID) -> {out.write(segment(0xe1,payload)!!); exif=true}
                 startsWith(payload,0,XMP_ID) -> {
                     val xml=String(payload,XMP_ID.size,payload.size-XMP_ID.size,Charsets.UTF_8)
-                    val replacement=xml.replace("gc:FilmRenderStatus=\"deferred\"","gc:FilmRenderStatus=\"applied\"")
+                    val applied="gc:FilmRenderStatus=\"applied\""+(imprintDate?.let {" gc:DateImprint=\"$it\""} ?: "")
+                    val replacement=xml.replace("gc:FilmRenderStatus=\"deferred\"",applied)
                     require(replacement!=xml)
                     out.write(segment(0xe1,XMP_ID+replacement.toByteArray(Charsets.UTF_8))!!)
                     xmp=true
@@ -139,13 +141,14 @@ object JpegMeta {
         }
         error("JPEG header too large")
     }
-    fun matchesRoll(input:java.io.InputStream,captureId:String,developed:Boolean):Boolean {
+    fun matchesRoll(input:java.io.InputStream,captureId:String,developed:Boolean,imprintDate:String?=null):Boolean {
         var match=false
         metadata(input) { payload ->
             if(startsWith(payload,0,XMP_ID)) {
                 val xml=String(payload,XMP_ID.size,payload.size-XMP_ID.size,Charsets.UTF_8)
                 match=xml.contains("gc:RollCaptureId=\"$captureId\"") &&
-                    xml.contains("gc:FilmRenderStatus=\""+(if(developed) "applied" else "deferred")+"\"")
+                    xml.contains("gc:FilmRenderStatus=\""+(if(developed) "applied" else "deferred")+"\"") &&
+                    (if(imprintDate==null) !xml.contains("gc:DateImprint=") else xml.contains("gc:DateImprint=\"$imprintDate\""))
             }
         }
         return match

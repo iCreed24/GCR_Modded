@@ -1,6 +1,7 @@
 #include "gccore/film.h"
 #include "film_fast.h"
 #include "film_effects.h"
+#include "date_imprint.h"
 #include <csetjmp>
 #include <chrono>
 #include <cstdio>
@@ -236,13 +237,14 @@ struct Job {
     }
 };
 }
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings, FilmThumbnail* thumbnail, bool parallel) {
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings, FilmThumbnail* thumbnail, bool parallel, const char* dateImprint, int orientation) {
     if (thumbnail) { thumbnail->width=0; thumbnail->height=0; }
     if (timings) *timings={};
     if (!out || !outSize) return false;
     *out = nullptr; *outSize = 0;
-    if (!input || !size || !validFilm(style) || quality < 1 || quality > 100 ||
-        (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
+    if (!input || !size || (!validFilm(style) && !(style==0 && dateImprint)) || quality < 1 || quality > 100 ||
+        (style==5 && (!recipe || !validRecipe(*recipe))) ||
+        (dateImprint && !detail::DateImprint::valid(dateImprint,orientation))) return false;
     const auto start=timings ? Clock::now() : Clock::time_point{};
     const detail::RecipeTransform transform = style==5 ? detail::RecipeTransform(detail::baseGrade(*recipe)) : detail::RecipeTransform();
     Job* const j = new (std::nothrow) Job;
@@ -296,11 +298,13 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     j->enc.dest = &j->dest;
     j->enc.image_width = j->dec.output_width;
     j->enc.image_height = j->dec.output_height;
-    const bool mono = style <= 2 || (style==5 && transform.mono);
+    const bool mono = style==1 || style==2 || (style==5 && transform.mono);
     // The RGB-to-monochrome weighting is unchanged. Encode only one channel for B&W:
     // libjpeg no longer computes/stores two near-zero chroma planes.
     j->enc.input_components = mono ? 1 : 3;
     j->enc.in_color_space = mono ? JCS_GRAYSCALE : JCS_RGB;
+    const detail::DateImprint stamp(dateImprint,orientation,j->dec.output_width,j->dec.output_height);
+    if(dateImprint && !stamp.fits()) {delete j;return false;}
     jpeg_set_defaults(&j->enc);
     jpeg_set_quality(&j->enc, quality, TRUE);
     jpeg_start_compress(&j->enc, TRUE);
@@ -328,6 +332,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         }
         if (timings) {elapsed(j->timings.decodeUs,j->stamp); j->stamp=Clock::now();}
         j->worker.grade(rows,read,j->dec.output_width,y,style,transform,j->effects);
+        if(dateImprint) for(JDIMENSION i=0;i<read;++i) stamp.row(rows[i],y+i,mono);
         if (timings) {elapsed(j->timings.gradeUs,j->stamp); j->stamp=Clock::now();}
         j->thumb.collect(rows,read,y,mono);
         if (timings) {elapsed(j->timings.thumbUs,j->stamp); j->stamp=Clock::now();}

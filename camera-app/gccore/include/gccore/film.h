@@ -28,5 +28,5 @@ struct FilmThumbnail {
     int width=0, height=0;
 };
 // Stream a full-size JPEG through a bounded row stripe. Caller owns *out with free().
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe = nullptr, FilmTimings* timings = nullptr, FilmThumbnail* thumbnail = nullptr, bool parallel = true);
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe = nullptr, FilmTimings* timings = nullptr, FilmThumbnail* thumbnail = nullptr, bool parallel = true, const char* dateImprint = nullptr, int orientation = 1);
 }

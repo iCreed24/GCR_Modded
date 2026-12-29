@@ -39,6 +39,28 @@ class RollSchema(unittest.TestCase):
         self.assertEqual(1,self.db.execute("SELECT count(*) FROM frames WHERE committed=1 AND output_bytes>0").fetchone()[0])
         self.db.execute("UPDATE frames SET discarded=1 WHERE id='pending'")
         self.assertEqual("content://test",self.db.execute("SELECT output FROM frames WHERE id='pending'").fetchone()[0])
+    def test_imprint_defaults_and_migration(self):
+        # Reconstruct schema 1 using the exact schema-2 DDL minus the added columns.
+        old=sqlite3.connect(":memory:")
+        old.execute("PRAGMA foreign_keys=ON")
+        for ddl in re.findall(r'db.execSQL\("""(CREATE TABLE .*?)"""\)', SRC.read_text(), re.S):
+            ddl= re.sub(r'^.*(?:date_imprint INTEGER.*|imprint_date TEXT),\n','',ddl,flags=re.M)
+            old.execute(ddl)
+        old.execute("INSERT INTO rolls(id,name,loaded_film,profile,manual_advance,started_at,active_key) VALUES('old','Old','Gold','custom',1,1,1)")
+        old.execute("INSERT INTO frames(id,roll_id,frame_no,path,volume,folder,taken_at,style,quality,committed,bytes,output,output_bytes) VALUES('frame','old',1,'/neg.jpg','external_primary','GC200',1,5,95,1,100,'content://test',200)")
+        for sql in re.findall(r'db.execSQL\("(ALTER TABLE .*?)"\)',SRC.read_text()):
+            old.execute(sql)
+        self.assertEqual((0,1),old.execute("SELECT date_imprint,active_key FROM rolls").fetchone())
+        self.assertEqual((None,100,"content://test",200),old.execute("SELECT imprint_date,bytes,output,output_bytes FROM frames").fetchone())
+        old.close()
+        self.roll("r1")
+        self.frame("r1",1,"f",1)
+        self.assertEqual((0,),self.db.execute("SELECT date_imprint FROM rolls").fetchone())
+        self.assertEqual((None,),self.db.execute("SELECT imprint_date FROM frames").fetchone())
+        self.db.execute("UPDATE rolls SET date_imprint=1")
+        self.db.execute("UPDATE frames SET imprint_date='26.12.29'")
+        self.assertEqual(("26.12.29",),self.db.execute("SELECT imprint_date FROM frames").fetchone())
+        with self.assertRaises(sqlite3.IntegrityError):self.db.execute("UPDATE rolls SET date_imprint=2")
     def tearDown(self):
         self.db.close()
 if __name__ == "__main__":

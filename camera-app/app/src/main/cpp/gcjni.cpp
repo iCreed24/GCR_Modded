@@ -213,10 +213,17 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jb
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality, jlongArray timingValues, jintArray thumbnailPixels) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality, jlongArray timingValues, jintArray thumbnailPixels, jstring dateImprint, jint orientation) {
     gccore::FilmRecipe recipe;
     if (!readFilmRecipe(env, style, recipeValues, recipe)) return nullptr;
     if (!input || !timingValues || env->GetArrayLength(timingValues)!=7) return nullptr;
+    char stamp[9]{};
+    if(dateImprint) {
+        if(env->GetStringLength(dateImprint)!=8) return nullptr;
+        jchar chars[8];env->GetStringRegion(dateImprint,0,8,chars);
+        if(env->ExceptionCheck()) return nullptr;
+        for(int i=0;i<8;++i) {if(chars[i]>127)return nullptr;stamp[i]=static_cast<char>(chars[i]);}
+    }
     const auto size = env->GetArrayLength(input);
     jbyte* data = env->GetByteArrayElements(input, nullptr);
     if (!data) return nullptr;
@@ -229,7 +236,7 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyte
         thumbnail.pixels=static_cast<uint32_t*>(std::malloc(thumbCapacity*sizeof(uint32_t)));
         thumbnail.capacity=thumbCapacity;
     }
-    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe, &timings, &thumbnail);
+    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe, &timings, &thumbnail, true, dateImprint?stamp:nullptr, orientation);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     jbyteArray result = nullptr;
     if (ok && length <= static_cast<unsigned long>(std::numeric_limits<jsize>::max())) {

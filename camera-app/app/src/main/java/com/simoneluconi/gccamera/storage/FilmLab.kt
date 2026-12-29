@@ -93,7 +93,7 @@ class FilmLab(private val context:Context) {
             }
             n
         } ?: return 0
-        if(resolver.openInputStream(uri)?.buffered()?.use { JpegMeta.matchesRoll(it,frame.id,true) }!=true) return 0
+        if(resolver.openInputStream(uri)?.buffered()?.use { JpegMeta.matchesRoll(it,frame.id,true,frame.imprintDate) }!=true) return 0
         return size
     }
     private fun outputName(f:RollFrame)="GC_ROLL_${f.rollId.replace("-","")}_${"%02d".format(java.util.Locale.US,f.number)}.jpg"
@@ -127,9 +127,11 @@ class FilmLab(private val context:Context) {
             val file=negative(f)
             check(validNegative(f,file))
             val original=file.readBytes()
-            val graded=if(f.style==0) original else NativeFilm.jpeg(original,f.style,
+            val orientation=if(f.imprintDate==null) 1 else androidx.exifinterface.media.ExifInterface(
+                java.io.ByteArrayInputStream(original)).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,1)
+            val graded=if(f.style==0 && f.imprintDate==null) original else NativeFilm.jpeg(original,f.style,
                 if(f.style==5) FilmRecipe.decode(f.recipe).also {check(it.encode()==f.recipe)}.nativeValues() else null,
-                f.quality.coerceIn(1,100),LongArray(7),null) ?: error("Film rendering failed")
+                f.quality.coerceIn(1,100),LongArray(7),null,f.imprintDate,orientation) ?: error("Film rendering failed")
             val uri=resolver.insert(MediaStore.Images.Media.getContentUri(f.volume),ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME,outputName(f)); put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/${f.folder}/"); put(MediaStore.Images.Media.DATE_TAKEN,f.takenAt)
@@ -141,7 +143,7 @@ class FilmLab(private val context:Context) {
                     if(it.moveToFirst())it.getString(0) else null
                 }
                 check(name==outputName(f)) {"Output name collision"}
-                resolver.openOutputStream(uri,"w")!!.use {JpegMeta.writeDeveloped(it,original,graded)}
+                resolver.openOutputStream(uri,"w")!!.use {JpegMeta.writeDeveloped(it,original,graded,f.imprintDate)}
                 check(resolver.update(uri,ContentValues().apply {put(MediaStore.Images.Media.IS_PENDING,0)},null,null)==1)
                 published=true
                 val size=verified(uri,f); check(size>0)

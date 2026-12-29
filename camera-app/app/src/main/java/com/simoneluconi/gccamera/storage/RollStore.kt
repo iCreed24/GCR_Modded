@@ -7,13 +7,16 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** One loaded roll, immutable film identity; exposed rolls can wait in the lab. */
 data class FilmRoll(
     val id: String, val name: String, val loadedFilm: String, val profile: String,
     val recipe: String?, val recipeId: String?, val manualAdvance: Boolean,
     val needsAdvance: Boolean, val startedAt: Long, val finishedAt: Long?,
-    val count: Int, val pending: Boolean, val developed: Int,
+    val count: Int, val pending: Boolean, val developed: Int, val dateImprint: Boolean,
 ) {
     val canExpose get() = finishedAt==null && count<36 && !needsAdvance && !pending
     val ready get() = finishedAt!=null && count>0 && count==developed
@@ -22,16 +25,17 @@ data class RollCapture(val rollId: String, val rollName: String, val captureId: 
 data class RollFrame(val id: String, val rollId: String, val number: Int, val path: String,
     val volume: String, val folder: String, val takenAt: Long, val style: Int,
     val recipe: String?, val quality: Int, val bytes: Long, val committed: Boolean,
-    val output: String?, val outputBytes: Long, val discarded: Boolean)
+    val output: String?, val outputBytes: Long, val discarded: Boolean, val imprintDate: String?)
 
 class RollStore private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "film_rolls.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "film_rolls.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE rolls (
             id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, loaded_film TEXT NOT NULL,
             profile TEXT NOT NULL, recipe TEXT, recipe_id TEXT,
             manual_advance INTEGER NOT NULL CHECK(manual_advance IN (0,1)),
+            date_imprint INTEGER NOT NULL DEFAULT 0 CHECK(date_imprint IN (0,1)),
             needs_advance INTEGER NOT NULL DEFAULT 0 CHECK(needs_advance IN (0,1)),
             started_at INTEGER NOT NULL, finished_at INTEGER, active_key INTEGER UNIQUE,
             CHECK(active_key IS NULL OR active_key=1),
@@ -46,6 +50,7 @@ class RollStore private constructor(context: Context) :
             quality INTEGER NOT NULL, bytes INTEGER NOT NULL DEFAULT 0,
             committed INTEGER NOT NULL DEFAULT 0 CHECK(committed IN (0,1)),
             output TEXT, output_bytes INTEGER NOT NULL DEFAULT 0,
+            imprint_date TEXT,
             discarded INTEGER NOT NULL DEFAULT 0 CHECK(discarded IN (0,1)),
             CHECK(committed=0 OR bytes>0),
             CHECK((output IS NULL AND output_bytes=0) OR
@@ -54,28 +59,31 @@ class RollStore private constructor(context: Context) :
             UNIQUE(roll_id,frame_no)
         )""")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        error("Unsupported film roll migration: $oldVersion -> $newVersion")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        check(oldVersion==1 && newVersion==2) {"Unsupported film roll migration: $oldVersion -> $newVersion"}
+        db.execSQL("ALTER TABLE rolls ADD COLUMN date_imprint INTEGER NOT NULL DEFAULT 0 CHECK(date_imprint IN (0,1))")
+        db.execSQL("ALTER TABLE frames ADD COLUMN imprint_date TEXT")
+    }
     private val columns = """r.id,r.name,r.loaded_film,r.profile,r.recipe,r.recipe_id,
         r.manual_advance,r.needs_advance,r.started_at,r.finished_at,
         (SELECT COUNT(*) FROM frames f WHERE f.roll_id=r.id AND f.committed=1),
         EXISTS(SELECT 1 FROM frames f WHERE f.roll_id=r.id AND f.committed=0),
-        (SELECT COUNT(*) FROM frames f WHERE f.roll_id=r.id AND f.output IS NOT NULL AND f.output_bytes>0)"""
+        (SELECT COUNT(*) FROM frames f WHERE f.roll_id=r.id AND f.output IS NOT NULL AND f.output_bytes>0),r.date_imprint"""
     private fun Cursor.roll() = FilmRoll(getString(0),getString(1),getString(2),getString(3),
         getString(4),getString(5),getInt(6)==1,getInt(7)==1,getLong(8),
-        if(isNull(9)) null else getLong(9),getInt(10),getInt(11)==1,getInt(12))
+        if(isNull(9)) null else getLong(9),getInt(10),getInt(11)==1,getInt(12),getInt(13)==1)
     private fun query(where:String,args:Array<String>?=null) = readableDatabase.rawQuery(
         "SELECT $columns FROM rolls r $where",args).use { c -> buildList { while(c.moveToNext()) add(c.roll()) } }
     fun active() = query("WHERE r.active_key=1").firstOrNull()
     fun get(id:String) = query("WHERE r.id=?",arrayOf(id)).firstOrNull()
     fun archive(offset:Int=0) = query("WHERE r.finished_at IS NOT NULL ORDER BY r.started_at DESC LIMIT 40 OFFSET ?",arrayOf(offset.toString()))
-    fun start(name:String, film:String, profile:String, recipe:String?, recipeId:String?, manual:Boolean): FilmRoll {
+    fun start(name:String, film:String, profile:String, recipe:String?, recipeId:String?, manual:Boolean, dateImprint:Boolean=false): FilmRoll {
         val clean=name.trim()
         require(clean.isNotEmpty() && clean.length<=40 && clean.none { it.isISOControl() })
         val id=UUID.randomUUID().toString()
         writableDatabase.insertOrThrow("rolls",null,ContentValues().apply {
             put("id",id); put("name",clean); put("loaded_film",film.take(80)); put("profile",profile)
-            put("recipe",recipe); put("recipe_id",recipeId); put("manual_advance",if(manual) 1 else 0)
+            put("recipe",recipe); put("recipe_id",recipeId); put("manual_advance",if(manual) 1 else 0); put("date_imprint",if(dateImprint) 1 else 0)
             put("started_at",System.currentTimeMillis()); put("active_key",1)
         })
         return get(id)!!
@@ -87,11 +95,11 @@ class RollStore private constructor(context: Context) :
         put("needs_advance",0)
     },"id=? AND active_key=1 AND needs_advance=1",arrayOf(id))==1
     fun frames(id:String):List<RollFrame> = readableDatabase.rawQuery("""SELECT id,roll_id,frame_no,path,
-        volume,folder,taken_at,style,recipe,quality,bytes,committed,output,output_bytes,discarded
+        volume,folder,taken_at,style,recipe,quality,bytes,committed,output,output_bytes,discarded,imprint_date
         FROM frames WHERE roll_id=? ORDER BY frame_no""",arrayOf(id)).use { c ->
         buildList { while(c.moveToNext()) add(RollFrame(c.getString(0),c.getString(1),c.getInt(2),
             c.getString(3),c.getString(4),c.getString(5),c.getLong(6),c.getInt(7),c.getString(8),
-            c.getInt(9),c.getLong(10),c.getInt(11)==1,c.getString(12),c.getLong(13),c.getInt(14)==1)) }
+            c.getInt(9),c.getLong(10),c.getInt(11)==1,c.getString(12),c.getLong(13),c.getInt(14)==1,c.getString(15))) }
     }
     /** Private filename reservation precedes the atomic rename. Pending rows block new captures. */
     fun reserve(c:RollCapture,path:String,volume:String,folder:String,takenAt:Long,style:Int,recipe:String?,quality:Int) {
@@ -104,6 +112,7 @@ class RollStore private constructor(context: Context) :
                 put("id",c.captureId); put("roll_id",c.rollId); put("frame_no",roll.count+1)
                 put("path",path); put("volume",volume); put("folder",folder); put("taken_at",takenAt)
                 put("style",style); put("recipe",recipe); put("quality",quality)
+                if(roll.dateImprint) put("imprint_date",SimpleDateFormat("yy.MM.dd",Locale.US).format(Date(takenAt)))
             })
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}

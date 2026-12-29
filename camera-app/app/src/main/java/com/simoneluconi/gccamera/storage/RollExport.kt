@@ -98,7 +98,7 @@ class RollExport(private val context: Context) {
             put("format","gc2-roll-export-1");put("id",roll.id);put("name",roll.name)
             put("stock",roll.loadedFilm);put("profile",roll.profile);put("recipe",roll.recipe ?: JSONObject.NULL)
             put("recipeId",roll.recipeId ?: JSONObject.NULL);put("startedAt",roll.startedAt);put("finishedAt",checkNotNull(roll.finishedAt))
-            put("manualAdvance",roll.manualAdvance)
+            put("manualAdvance",roll.manualAdvance);put("dateImprint",roll.dateImprint)
         }
         val entries=JSONArray()
         ZipOutputStream(checkNotNull(resolver.openOutputStream(uri,"w")).buffered()).use { zip ->
@@ -117,7 +117,7 @@ class RollExport(private val context: Context) {
                 add(photoPath,open(developed),f.outputBytes)
                 if(negative!=null) add(checkNotNull(negativePath),negative.inputStream(),f.bytes)
                 entries.put(JSONObject().apply {
-                    put("frame",f.number);put("captureId",f.id);put("takenAt",f.takenAt)
+                    put("frame",f.number);put("captureId",f.id);put("takenAt",f.takenAt);put("imprintDate",f.imprintDate ?: JSONObject.NULL)
                     put("style",f.style);put("recipe",f.recipe ?: JSONObject.NULL);put("quality",f.quality)
                     put("developed",photoPath);put("developedBytes",f.outputBytes)
                     put("negative",negativePath ?: JSONObject.NULL);put("negativeBytes",if(negative!=null)f.bytes else 0)

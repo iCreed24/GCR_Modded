@@ -2201,10 +2201,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             advanceReady -> "WIND ›"
             else -> "READY"
         }
+        if(!advanceReady)advanceButton.cancelWind()
         advanceButton.isEnabled=advanceReady
         advanceButton.alpha=if(advanceReady) 1f else .55f
         advanceButton.contentDescription=when {
-            advanceReady -> "Advance film to next exposure"
+            advanceReady -> "Slide right to advance film to next exposure"
             manual?.pending==true -> "Negative save pending"
             else -> "Film already advanced"
         }

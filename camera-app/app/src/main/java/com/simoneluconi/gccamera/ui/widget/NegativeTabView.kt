@@ -1,5 +1,6 @@
 package com.simoneluconi.gccamera.ui.widget
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -7,10 +8,11 @@ import android.graphics.RectF
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import com.simoneluconi.gccamera.R
 
-/** Loaded film cartridge and separate winding lever. Both retain their existing tap actions. */
+/** Tappable film cartridge and spring-return, rightward winding control. */
 class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     var text = ""
         set(v) { if(field!=v) { field=v; describe(); invalidate() } }
@@ -20,7 +22,7 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         contentDescription=context.getString(R.string.film_roll_access,text)+(if(rollLabel.isEmpty()) "" else " "+rollLabel)
     }
     var contentRotation=0f
-        set(v) { if(field!=v) { field=v; invalidate() } }
+        set(v) { if(field!=v) { if(windGesture.isTracking) cancelWind(); field=v; invalidate() } }
     private val metal=fillPaint(R.color.slr_metal_dark)
     private val metalLight=fillPaint(R.color.slr_metal_light)
     private val stock=fillPaint(R.color.slr_film)
@@ -30,7 +32,102 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
     private val amber=fillPaint(R.color.slr_amber)
     private val label=textPaint(10f,R.color.slr_amber,true,Paint.Align.CENTER)
     private val name=TextPaint(textPaint(13f,R.color.slr_ink,true,Paint.Align.CENTER))
+    private val windGesture=FilmWindGesture()
+    private var windProgress=0f
+    private var windReturn:ValueAnimator?=null
     private val rect=RectF()
+
+    fun cancelWind() {
+        windGesture.cancel()
+        windReturn?.cancel();windReturn=null
+        windProgress=0f
+        invalidate()
+    }
+
+    private fun returnWind() {
+        windReturn?.cancel()
+        if(windProgress<=0f)return
+        windReturn=ValueAnimator.ofFloat(windProgress,0f).apply {
+            duration=140L
+            addUpdateListener {windProgress=it.animatedValue as Float;invalidate()}
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelWind()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onTouchEvent(e:MotionEvent):Boolean {
+        if(id!=R.id.btn_advance)return super.onTouchEvent(e)
+        if(!isEnabled) {cancelWind();return false}
+        when(e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelWind()
+                val q=quarterOf(contentRotation)
+                windGesture.start(e.x,e.y,q,if(q%2==0)width.toFloat() else height.toFloat(),
+                    resources.displayMetrics.density)
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                windProgress=windGesture.progress(e.x,e.y)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                windProgress=windGesture.progress(e.x,e.y)
+                val complete=windGesture.finish(e.x,e.y)
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if(complete) {
+                    performClick() // Existing roll guard and successful-wind haptic.
+                    if(visibility==View.VISIBLE)windProgress=1f
+                }
+                returnWind()
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                windGesture.cancel()
+                returnWind()
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        return true
+    }
+
+    // Keep the standard click action for accessibility and keyboard users.
+    override fun performClick():Boolean = super.performClick()
+
+    private fun drawWind(c:Canvas,w:Float,h:Float) {
+        val vertical=quarterOf(contentRotation)%2==1
+        val localW=if(vertical)h else w
+        val localH=if(vertical)w else h
+        c.save()
+        c.translate(w/2,h/2)
+        c.rotate(contentRotation)
+        c.translate(-localW/2,-localH/2)
+        val heading=if(isEnabled)"WIND  ›" else text
+        val headerY=localH/2-dp(11f)
+        val fit=((localW-dp(8f))/label.measureText(heading).coerceAtLeast(1f)).coerceIn(.1f,1f)
+        c.save();c.scale(fit,fit,localW/2,headerY)
+        c.drawText(heading,localW/2,centreBaseline(label,headerY),label)
+        c.restore()
+        val knob=minOf(dp(26f),localW*.38f)
+        val left=dp(6f)
+        val right=localW-dp(6f)
+        val cy=localH/2+dp(7f)
+        val r=dp(7f)
+        c.drawRoundRect(left,cy-r,right,cy+r,dp(3f),dp(3f),frame)
+        c.drawRoundRect(left,cy-r,right,cy+r,dp(3f),dp(3f),edge)
+        val travel=(right-left-knob).coerceAtLeast(0f)
+        val x=left+travel*windProgress
+        val targetX=right-dp(2f)
+        c.drawLine(targetX,cy-dp(3f),targetX,cy+dp(3f),edge)
+        c.drawRoundRect(x,cy-r,x+knob,cy+r,dp(2f),dp(2f),if(isEnabled)amber else metalLight)
+        for(i in 1..3) {
+            val gx=x+knob*i/4
+            c.drawLine(gx,cy-dp(4f),gx,cy+dp(4f),edge)
+        }
+        c.restore()
+    }
 
     override fun onDraw(c: Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
@@ -38,40 +135,26 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         rect.set(dp(1f),dp(1f),w-dp(1f),h-dp(1f))
         c.drawRoundRect(rect,dp(4f),dp(4f),if(id==R.id.btn_advance) control else frame)
         c.drawRoundRect(rect,dp(4f),dp(4f),edge)
+        if(id==R.id.btn_advance) {drawWind(c,w,h);return}
         val vertical=quarterOf(contentRotation)%2==1
-        val lever=id==R.id.btn_advance
-        val iconRoom=if(vertical) 0f else if(lever) minOf(dp(52f),w*.38f) else minOf(dp(31f),w*.25f)
+        val iconRoom=if(vertical) 0f else minOf(dp(31f),w*.25f)
         c.save()
         c.rotate(contentRotation,w/2,h/2)
         // Icon placed at the user's left, including when held upside down.
         if(!vertical) {
             val x=dp(5f); val cy=h/2
-            if(lever) {
-                val r=minOf(dp(10f),h*.28f)
-                c.drawCircle(x+r,cy,r,metalLight)
-                c.drawCircle(x+r,cy,r*.68f,metal)
-                c.save()
-                c.rotate(if(isEnabled) -18f else 0f,x+r,cy)
-                c.drawRoundRect(x+r,cy-dp(4.5f),x+iconRoom-dp(3f),cy+dp(4.5f),dp(2f),dp(2f),if(isEnabled) amber else metalLight)
-                for(i in 0..2) {
-                    val grip=x+iconRoom-dp(7f+i*3f)
-                    if(grip>x+r+dp(3f))c.drawRect(grip,cy-dp(3f),grip+dp(1f),cy+dp(3f),metal)
-                }
-                c.restore()
-            } else {
-                val cw=iconRoom-dp(5f)
-                c.drawRoundRect(x+cw*.36f,cy-h*.40f,x+cw*.64f,cy-h*.29f,dp(1f),dp(1f),metalLight)
-                c.drawRoundRect(x,cy-h*.31f,x+cw,cy+h*.35f,dp(4f),dp(4f),metal)
-                c.drawRect(x+dp(2f),cy-h*.22f,x+cw-dp(2f),cy+h*.23f,stock)
-                c.drawRect(x+dp(2f),cy-h*.08f,x+cw-dp(2f),cy+h*.01f,amber)
-                c.drawRoundRect(x,cy+h*.26f,x+cw,cy+h*.35f,dp(2f),dp(2f),metalLight)
-            }
+            val cw=iconRoom-dp(5f)
+            c.drawRoundRect(x+cw*.36f,cy-h*.40f,x+cw*.64f,cy-h*.29f,dp(1f),dp(1f),metalLight)
+            c.drawRoundRect(x,cy-h*.31f,x+cw,cy+h*.35f,dp(4f),dp(4f),metal)
+            c.drawRect(x+dp(2f),cy-h*.22f,x+cw-dp(2f),cy+h*.23f,stock)
+            c.drawRect(x+dp(2f),cy-h*.08f,x+cw-dp(2f),cy+h*.01f,amber)
+            c.drawRoundRect(x,cy+h*.26f,x+cw,cy+h*.35f,dp(2f),dp(2f),metalLight)
         }
         val cx=w/2+iconRoom/2
         val room=(if(vertical) h-dp(5f) else w-iconRoom-dp(12f)).coerceAtLeast(1f)
         val heading=rollLabel.ifEmpty { context.getString(R.string.film_roll_label) }
         val fit=(room/label.measureText(heading).coerceAtLeast(1f)).coerceAtMost(1f)
-        val dy=if(lever) dp(7f) else dp(9f)
+        val dy=dp(9f)
         c.save(); c.scale(fit,fit,cx,h/2-dy)
         c.drawText(heading,cx,centreBaseline(label,h/2-dy),label)
         c.restore()

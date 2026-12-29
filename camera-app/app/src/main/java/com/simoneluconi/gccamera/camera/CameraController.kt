@@ -51,7 +51,7 @@ class CameraController(private val listener: Listener) {
         fun onStatus(status: LiveStatus)
         /** A new histogram is ready; fetch it with [copyHistogram]. */
         fun onHistogram()
-        fun onFilmPreview(look: FilmLook, pixels: IntArray?)
+        fun onFilmPreview(look: FilmLook, step: Int, pixels: IntArray?)
         fun onFilmCaptureNotReady()
     }
 
@@ -83,6 +83,7 @@ class CameraController(private val listener: Listener) {
     private var framesEnabled = true
     private val filmFramePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private var filmPixels: IntArray? = null
+    private var filmSavePixels: IntArray? = null
     private var filmSaving = false
     private var lastAnalysisMs = 0L
     private var previewMetricStart = 0L
@@ -945,9 +946,12 @@ class CameraController(private val listener: Listener) {
         }
         if (style != 0 && previewing() && filmFramePending.compareAndSet(false, true)) {
             val start = SystemClock.uptimeMillis()
+            // Only during saves: 320x240 instead of 480x360, reducing grade/UI work.
+            val step = if (filmSaving) 3 else 2
             val pixels = try {
-                val reusable = filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
-                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), it) }
+                val reusable = if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
+                    else filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
+                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), step, it) }
             } catch (e: LinkageError) {
                 Log.e(TAG, "film preview unavailable", e)
                 null
@@ -956,7 +960,7 @@ class CameraController(private val listener: Listener) {
                 null
             }
             main.post {
-                try { listener.onFilmPreview(look, pixels) } finally { filmFramePending.set(false) }
+                try { listener.onFilmPreview(look, step, pixels) } finally { filmFramePending.set(false) }
             }
             if (pixels != null) {
                 if (previewMetricStart == 0L) previewMetricStart = start
@@ -964,7 +968,7 @@ class CameraController(private val listener: Listener) {
                 previewMetricRenderMs += SystemClock.uptimeMillis() - start
                 val elapsed = start - previewMetricStart
                 if (elapsed >= 2000L) {
-                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0}")
+                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step}")
                     previewMetricStart = start
                     previewMetricFrames = 0
                     previewMetricRenderMs = 0L

@@ -59,5 +59,26 @@ int main() {
         std::printf("base=%d preview_ms=%.3f jpeg_ms=%.1f bytes=%zu previewhash=%08x jpeghash=%08x\n",
             base,preview,ms(b)/3,bytes,ph,jh);
     }
+    // Realistic comparison of the serial fallback and two-worker grading
+    // paths, including optional thumbnail collection and codec stage timings.
+    const FilmRecipe recipe{0,2,-2,1,1,2,-1,4};
+    std::vector<uint32_t> thumbPixels(FILM_THUMB_EDGE*FILM_THUMB_EDGE);
+    FilmThumbnail thumb{thumbPixels.data(),thumbPixels.size()};
+    for(int i=0;i<4;++i){
+        FilmTimings t;
+        unsigned char* out=nullptr; unsigned long len=0;
+        const auto a=Clock::now();
+        if(!filmJpeg(input,size,5,95,&out,&len,&recipe,&t,&thumb,i%2==1)) return 5;
+        std::printf("workers=%d total_ms=%.1f decode=%.1f grade=%.1f encode=%.1f thumb=%.1f dims=%dx%d bytes=%lu\n",
+            t.workers,ms(a),t.decodeUs/1000.,t.gradeUs/1000.,t.encodeUs/1000.,t.thumbUs/1000.,thumb.width,thumb.height,len);
+        free(out);
+    }
+    for(int step : {2,3}) {
+        std::vector<uint32_t> out(960*720/(step*step));
+        const auto a=Clock::now();
+        for(int i=0;i<100;++i)
+            if(!filmPreview(nv.data(),nv.size(),960,720,5,out.data(),out.size(),&recipe,step)) return 6;
+        std::printf("step=%d preview_ms=%.3f\n",step,ms(a)/100);
+    }
     free(input);
 }

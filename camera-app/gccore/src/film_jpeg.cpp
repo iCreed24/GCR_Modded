@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <pthread.h>
+#include <cstring>
 #include <jpeglib.h>
 #include <jerror.h>
 
@@ -14,6 +16,169 @@ using Clock=std::chrono::steady_clock;
 inline void elapsed(uint64_t& total, Clock::time_point from) {
     total+=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-from).count());
 }
+// No libjpeg state is touched by the worker. It only transforms independent
+// decoded scanlines, with the original absolute x/y grain coordinates.
+void gradeRows(JSAMPARRAY rows, JDIMENSION count, JDIMENSION width, JDIMENSION firstY,
+               int style, const detail::RecipeTransform& transform) {
+    if (style==5) {
+        transform.dispatch([&](auto base, auto grain) {
+            constexpr int Base=decltype(base)::value;
+            constexpr bool Grain=decltype(grain)::value;
+            for (JDIMENSION y=0; y<count; ++y) {
+                auto* rgb=rows[y];
+                for (JDIMENSION x=0; x<width; ++x) {
+                    auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                    transform.pixel<Base,Grain>(r,g,b,x,firstY+y);
+                    if constexpr (Base==1 || Base==2) rgb[x]=r;
+                    else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
+                }
+            }
+        });
+        return;
+    }
+    for (JDIMENSION y=0; y<count; ++y) {
+        auto* rgb=rows[y];
+        switch (style) {
+            case 1: for (JDIMENSION x=0; x<width; ++x) {
+                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                detail::filmPixelFast<1>(r,g,b); rgb[x]=r;
+            } break;
+            case 2: for (JDIMENSION x=0; x<width; ++x) {
+                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                detail::filmPixelFast<2>(r,g,b); rgb[x]=r;
+            } break;
+            case 3: {
+                for (JDIMENSION x=0; x<width; ++x) {
+                    detail::filmPixelFast<3>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
+                }
+                break;
+            }
+            case 4: {
+                for (JDIMENSION x=0; x<width; ++x) {
+                    detail::filmPixelFast<4>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
+                }
+                break;
+            }
+        }
+    }
+}
+
+// One helper for the whole JPEG, not one thread per stripe. All libjpeg calls
+// happen only when the helper is idle, including error/longjmp cleanup.
+// Thread/resource initialization failure leaves the serial grade available.
+struct GradeWorker {
+    pthread_t thread{};
+    pthread_mutex_t mutex{};
+    pthread_cond_t cv{};
+    bool active=false, pending=false, stopping=false;
+    JSAMPARRAY rows=nullptr;
+    JDIMENSION count=0,width=0,firstY=0;
+    int style=0;
+    const detail::RecipeTransform* transform=nullptr;
+
+    static void* run(void* opaque) {
+        auto& w=*static_cast<GradeWorker*>(opaque);
+        pthread_mutex_lock(&w.mutex);
+        for (;;) {
+            while (!w.pending && !w.stopping) pthread_cond_wait(&w.cv,&w.mutex);
+            if (w.stopping) break;
+            pthread_mutex_unlock(&w.mutex);
+            gradeRows(w.rows,w.count,w.width,w.firstY,w.style,*w.transform);
+            pthread_mutex_lock(&w.mutex);
+            w.pending=false;
+            pthread_cond_broadcast(&w.cv);
+        }
+        pthread_mutex_unlock(&w.mutex);
+        return nullptr;
+    }
+    bool start(int s, const detail::RecipeTransform& t) {
+        style=s; transform=&t;
+        if (pthread_mutex_init(&mutex,nullptr)!=0) return false;
+        if (pthread_cond_init(&cv,nullptr)!=0) {pthread_mutex_destroy(&mutex); return false;}
+        if (pthread_create(&thread,nullptr,run,this)!=0) {
+            pthread_cond_destroy(&cv); pthread_mutex_destroy(&mutex); return false;
+        }
+        active=true;
+        return true;
+    }
+    void grade(JSAMPARRAY batch, JDIMENSION n, JDIMENSION w, JDIMENSION y,
+               int s, const detail::RecipeTransform& t) {
+        if (!active || n<2) { gradeRows(batch,n,w,y,s,t); return; }
+        const JDIMENSION half=n/2;
+        pthread_mutex_lock(&mutex);
+        rows=batch+half; count=n-half; width=w; firstY=y+half; pending=true;
+        pthread_cond_broadcast(&cv);
+        pthread_mutex_unlock(&mutex);
+        gradeRows(batch,half,w,y,s,t);
+        pthread_mutex_lock(&mutex);
+        while (pending) pthread_cond_wait(&cv,&mutex);
+        pthread_mutex_unlock(&mutex);
+    }
+    void stop() {
+        if (!active) return;
+        pthread_mutex_lock(&mutex);
+        stopping=true;
+        pthread_cond_broadcast(&cv);
+        pthread_mutex_unlock(&mutex);
+        pthread_join(thread,nullptr);
+        pthread_cond_destroy(&cv);
+        pthread_mutex_destroy(&mutex);
+        active=false;
+    }
+    ~GradeWorker() { stop(); }
+};
+
+// 4x4 stratified samples per thumbnail pixel, accumulated a single output
+// row at a time. Bounded memory; colors come from the actual graded pixels
+// and are not re-decoded/re-graded. Small source images repeat sample positions.
+struct ThumbBuilder {
+    FilmThumbnail* target=nullptr;
+    int sw=0,sh=0,w=0,h=0,ty=0,subY=0;
+    int sx[FILM_THUMB_EDGE][4]{};
+    uint16_t sums[FILM_THUMB_EDGE][3]{};
+
+    void init(FilmThumbnail* dst, int width, int height) {
+        if (!dst || !dst->pixels || width<=0 || height<=0) return;
+        sw=width; sh=height;
+        const int longest=std::max(sw,sh);
+        const int edge=std::min(FILM_THUMB_EDGE,longest);
+        w=std::max(1,sw*edge/longest); h=std::max(1,sh*edge/longest);
+        if (dst->capacity<static_cast<size_t>(w)*h) return;
+        target=dst;
+        for (int x=0;x<w;++x) for(int k=0;k<4;++k)
+            sx[x][k]=((8*x+2*k+1)*sw)/(8*w);
+    }
+    void collect(JSAMPARRAY rows, JDIMENSION n, JDIMENSION firstY, bool mono) {
+        if (!target) return;
+        for (JDIMENSION i=0;i<n && ty<h;++i) {
+            const int y=static_cast<int>(firstY+i);
+            const auto* rgb=rows[i];
+            while (ty<h && ((8*ty+2*subY+1)*sh)/(8*h)==y) {
+                for (int x=0;x<w;++x) for(int k=0;k<4;++k) {
+                    const int q=sx[x][k];
+                    if (mono) sums[x][0]+=rgb[q];
+                    else {
+                        sums[x][0]+=rgb[3*q]; sums[x][1]+=rgb[3*q+1]; sums[x][2]+=rgb[3*q+2];
+                    }
+                }
+                if (++subY==4) {
+                    for (int x=0;x<w;++x) {
+                        const uint32_t r=(sums[x][0]+8)/16;
+                        const uint32_t g=mono?r:(sums[x][1]+8)/16;
+                        const uint32_t b=mono?r:(sums[x][2]+8)/16;
+                        target->pixels[static_cast<size_t>(ty)*w+x]=0xff000000u|(r<<16)|(g<<8)|b;
+                    }
+                    ++ty; subY=0;
+                    std::memset(sums,0,sizeof(sums));
+                }
+            }
+        }
+    }
+    void finish() {
+        if (target && ty==h) { target->width=w; target->height=h; }
+    }
+};
+
 // Keep all mutable state in a heap object: no nontrivial stack objects are skipped by longjmp.
 struct Job {
     jpeg_decompress_struct dec{};
@@ -25,6 +190,8 @@ struct Job {
     size_t capacity = 0;
     jpeg_destination_mgr dest{};
     FilmTimings timings{};
+    GradeWorker worker;
+    ThumbBuilder thumb;
     Clock::time_point stamp{};
     static void start(j_compress_ptr c) {
         auto* j = static_cast<Job*>(c->client_data);
@@ -56,13 +223,15 @@ struct Job {
         longjmp(static_cast<Job*>(c->client_data)->jump, 1);
     }
     ~Job() {
+        worker.stop();
         jpeg_destroy_decompress(&dec);
         jpeg_destroy_compress(&enc);
         std::free(data);
     }
 };
 }
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings) {
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings, FilmThumbnail* thumbnail, bool parallel) {
+    if (thumbnail) { thumbnail->width=0; thumbnail->height=0; }
     if (timings) *timings={};
     if (!out || !outSize) return false;
     *out = nullptr; *outSize = 0;
@@ -102,53 +271,46 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     jpeg_set_quality(&j->enc, quality, TRUE);
     jpeg_start_compress(&j->enc, TRUE);
     if (timings) elapsed(j->timings.encodeUs, j->stamp);
-    JSAMPARRAY row = (*j->dec.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&j->dec), JPOOL_IMAGE, j->dec.output_width*3, 1);
-    while (j->dec.output_scanline < j->dec.output_height) {
+    // 32 RGB scanlines: about 432 KiB at GC200 full resolution (bounded
+    // to 768 KiB for the maximum accepted width). No full-frame RGB heap.
+    constexpr JDIMENSION STRIPE=32;
+    JSAMPARRAY rows=(*j->dec.mem->alloc_sarray)(
+        reinterpret_cast<j_common_ptr>(&j->dec),JPOOL_IMAGE,j->dec.output_width*3,STRIPE);
+    if (timings) j->stamp=Clock::now();
+    if (parallel && style==5 && j->dec.output_width>=1024 && j->dec.output_height>=64)
+        j->worker.start(style,transform);
+    j->timings.workers=j->worker.active?2:1;
+    j->thumb.init(thumbnail,static_cast<int>(j->dec.output_width),static_cast<int>(j->dec.output_height));
+    if (timings) elapsed(j->timings.gradeUs,j->stamp);
+    while (j->dec.output_scanline<j->dec.output_height) {
+        const JDIMENSION y=j->dec.output_scanline;
+        const JDIMENSION want=std::min(STRIPE,j->dec.output_height-y);
+        JDIMENSION read=0;
         if (timings) j->stamp=Clock::now();
-        if (jpeg_read_scanlines(&j->dec, row, 1) != 1) { delete j; return false; }
-        if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
-        auto* rgb = row[0];
-        const auto width = j->dec.output_width;
-        if (style == 1) {
-            for (JDIMENSION x=0; x<width; ++x) {
-                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
-                detail::filmPixelFast<1>(r,g,b);
-                rgb[x]=r;
-            }
-        } else if (style == 2) {
-            for (JDIMENSION x=0; x<width; ++x) {
-                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
-                detail::filmPixelFast<2>(r,g,b);
-                rgb[x]=r;
-            }
-        } else if (style == 3) {
-            for (JDIMENSION x=0; x<width; ++x)
-                detail::filmPixelFast<3>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
-        } else if (style == 4) {
-            for (JDIMENSION x=0; x<width; ++x)
-                detail::filmPixelFast<4>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
-        } else {
-            const auto y=j->dec.output_scanline-1;
-            transform.dispatch([&](auto base, auto grain) {
-                constexpr int Base=decltype(base)::value;
-                constexpr bool Grain=decltype(grain)::value;
-                for (JDIMENSION x=0; x<width; ++x) {
-                    auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
-                    transform.pixel<Base,Grain>(r,g,b,x,y);
-                    if constexpr (Base==1 || Base==2) rgb[x]=r;
-                    else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
-                }
-            });
+        while (read<want) {
+            const auto n=jpeg_read_scanlines(&j->dec,rows+read,want-read);
+            if (!n) { delete j; return false; }
+            read+=n;
         }
-        if (timings) { elapsed(j->timings.gradeUs, j->stamp); j->stamp=Clock::now(); }
-        if (jpeg_write_scanlines(&j->enc, row, 1) != 1) { delete j; return false; }
-        if (timings) elapsed(j->timings.encodeUs, j->stamp);
+        if (timings) {elapsed(j->timings.decodeUs,j->stamp); j->stamp=Clock::now();}
+        j->worker.grade(rows,read,j->dec.output_width,y,style,transform);
+        if (timings) {elapsed(j->timings.gradeUs,j->stamp); j->stamp=Clock::now();}
+        j->thumb.collect(rows,read,y,mono);
+        if (timings) {elapsed(j->timings.thumbUs,j->stamp); j->stamp=Clock::now();}
+        JDIMENSION written=0;
+        while (written<read) {
+            const auto n=jpeg_write_scanlines(&j->enc,rows+written,read-written);
+            if (!n) { delete j; return false; }
+            written+=n;
+        }
+        if (timings) elapsed(j->timings.encodeUs,j->stamp);
     }
     if (timings) j->stamp=Clock::now();
     jpeg_finish_decompress(&j->dec);
     if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
     jpeg_finish_compress(&j->enc);
     if (timings) { elapsed(j->timings.encodeUs, j->stamp); *timings=j->timings; }
+    j->thumb.finish();
     *out = j->data; *outSize = j->size;
     j->data = nullptr;
     delete j;

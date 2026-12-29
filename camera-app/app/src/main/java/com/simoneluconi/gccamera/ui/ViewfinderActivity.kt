@@ -99,6 +99,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var filmSavingLabel: TextView
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
+    private var filmFullBitmap: Bitmap? = null
+    private var filmSaveBitmap: Bitmap? = null
     private var filmBitmapLook: FilmLook? = null
     private var recipeDialog: android.app.AlertDialog? = null
     // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
@@ -560,17 +562,20 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         overlay.faceLabel = status.faceCount?.takeIf { shot.afArea == "face" }?.let { getString(R.string.face_count, it) }
     }
 
-    override fun onFilmPreview(look: FilmLook, pixels: IntArray?) {
+    override fun onFilmPreview(look: FilmLook, step: Int, pixels: IntArray?) {
         if (!resumed || shot.filmLook != look || captureHold) return
         if (pixels == null) return // a transient failure must not reveal the ungraded feed
-        val w = CameraController.PREVIEW_W / 2
-        val h = CameraController.PREVIEW_H / 2
+        if (step != 2 && step != 3) return
+        val w = CameraController.PREVIEW_W / step
+        val h = CameraController.PREVIEW_H / step
         if (pixels.size != w * h) return
-        val bitmap = filmBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmBitmap = it }
+        val bitmap = if (step == 3) filmSaveBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmSaveBitmap = it }
+            else filmFullBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmFullBitmap = it }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
         filmBitmapLook = look
-        if (filmPreview.drawable == null) filmPreview.setImageBitmap(bitmap)
+        if (filmPreview.drawable == null || filmBitmap !== bitmap) filmPreview.setImageBitmap(bitmap)
         else filmPreview.invalidate()
+        filmBitmap = bitmap
         filmPreview.visibility = View.VISIBLE
         main.removeCallbacks(expireFilmPreview)
         main.postDelayed(expireFilmPreview, 700)

@@ -10,6 +10,7 @@ import android.location.Location
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
 import com.simoneluconi.gccamera.R
@@ -131,15 +132,19 @@ class PhotoWriter private constructor(private val context: Context) {
                 val base = sequence.base ?: freeBase(target, folder, sequence).also { sequence.base = it }
                 val baseName = if (frameCount > 1) "${base}_${frameIndex + 1}" else base
                 val style = meta.capture.film?.profile?.software ?: 0
+                var gradedThumb: GradedThumb? = null
                 val rendered = if (style != 0) {
                     val start = android.os.SystemClock.elapsedRealtime()
                     // Background scheduling may contribute to GC2 render latency. Temporarily use
                     // a normal-but-slightly-lower priority for the user-requested render.
                     val oldPriority = Process.getThreadPriority(Process.myTid())
-                    val timingsUs = LongArray(3)
+                    // Optional native thumbnail sampled from the graded scanlines.
+                    val thumbPixels = try { IntArray(320*320) } catch (_: OutOfMemoryError) { null }
+                    val timingsUs = LongArray(7)
+                    val thermalBefore = thermalStatus()
                     val result = try {
                         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2) }
-                        NativeFilm.jpeg(jpeg, style, meta.capture.film?.recipe?.nativeValues(), meta.capture.jpegQuality.coerceIn(1, 100), timingsUs)
+                        NativeFilm.jpeg(jpeg, style, meta.capture.film?.recipe?.nativeValues(), meta.capture.jpegQuality.coerceIn(1, 100), timingsUs, thumbPixels)
                     } catch (e: LinkageError) {
                         Log.e(TAG, "film render unavailable", e); null
                     } catch (e: OutOfMemoryError) {
@@ -147,15 +152,21 @@ class PhotoWriter private constructor(private val context: Context) {
                     } finally {
                         runCatching { Process.setThreadPriority(oldPriority) }
                     }
+                    if (result != null && thumbPixels != null) {
+                        val w = timingsUs[5].toInt()
+                        val h = timingsUs[6].toInt()
+                        if (w in 1..320 && h in 1..320 && w*h <= thumbPixels.size)
+                            gradedThumb = GradedThumb(thumbPixels, w, h)
+                    }
                     meta.capture.filmRenderStatus = if (result != null) "applied" else "failed_original_saved"
-                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus} decodeMs=${timingsUs[0]/1000} gradeMs=${timingsUs[1]/1000} encodeMs=${timingsUs[2]/1000}")
+                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus} decodeMs=${timingsUs[0]/1000} gradeMs=${timingsUs[1]/1000} encodeMs=${timingsUs[2]/1000} nativeThumbMs=${timingsUs[3]/1000} workers=${timingsUs[4]} thermalBefore=$thermalBefore thermalAfter=${thermalStatus()}")
                     if (result == null) android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(context, R.string.toast_film_render_failed, android.widget.Toast.LENGTH_LONG).show()
                     }
                     result ?: jpeg
                 } else jpeg
                 val writeStart = android.os.SystemClock.elapsedRealtime()
-                val uri = writeJpeg(target, folder, "$baseName.jpg", rendered, meta)
+                val uri = writeJpeg(target, folder, "$baseName.jpg", rendered, meta, gradedThumb)
                 if (software) Log.i("GcFilm", "save name=$baseName.jpg ms=${android.os.SystemClock.elapsedRealtime()-writeStart} bytes=${rendered.size} published=${uri != null}")
                 jpegReported = true
                 jpegSaved(uri)
@@ -336,12 +347,19 @@ class PhotoWriter private constructor(private val context: Context) {
         return layout.width.toLong() * layout.height * 2 + preview.size
     }
 
+    private data class GradedThumb(val pixels: IntArray, val width: Int, val height: Int)
+
+    private fun thermalStatus(): Int = runCatching {
+        context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: -1
+    }.getOrDefault(-1)
+
     private fun writeJpeg(
         target: StorageTarget.Target,
         folder: String,
         fileName: String,
         jpeg: ByteArray,
         meta: ShotMeta,
+        gradedThumb: GradedThumb?,
     ): Uri? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -362,7 +380,11 @@ class PhotoWriter private constructor(private val context: Context) {
         } ?: return null
         try {
             val inserted = android.os.SystemClock.elapsedRealtime()
-            val thumb = thumbnail(jpeg)
+            val direct = gradedThumb?.let(::thumbnailFromPixels)
+            val thumb = direct ?: runCatching { thumbnail(jpeg) }.getOrElse {
+                Log.w(TAG, "thumbnail unavailable; saving JPEG without it", it)
+                null
+            }
             val thumbDone = android.os.SystemClock.elapsedRealtime()
             resolver.openOutputStream(uri, "w")!!.use { JpegMeta.write(it, jpeg, meta, thumb) }
             val written = android.os.SystemClock.elapsedRealtime()
@@ -370,7 +392,7 @@ class PhotoWriter private constructor(private val context: Context) {
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             if (timed) {
-                Log.i("GcFilm", "publish insertMs=${inserted-start} thumbMs=${thumbDone-inserted} writeMs=${written-thumbDone} publishMs=${android.os.SystemClock.elapsedRealtime()-written}")
+                Log.i("GcFilm", "publish insertMs=${inserted-start} thumbMs=${thumbDone-inserted} thumbSource=${when { direct != null -> "graded"; thumb != null -> "decoded"; else -> "none" }} writeMs=${written-thumbDone} publishMs=${android.os.SystemClock.elapsedRealtime()-written}")
             }
             return uri
         } catch (e: Exception) {
@@ -378,6 +400,17 @@ class PhotoWriter private constructor(private val context: Context) {
             runCatching { resolver.delete(uri, null, null) }
             return null
         }
+    }
+
+    private fun thumbnailFromPixels(thumb: GradedThumb): ByteArray? {
+        // Failure falls back to the old scaled decoder; the image itself is never lost.
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(thumb.pixels, thumb.width, thumb.height, Bitmap.Config.ARGB_8888)
+            try {
+                val out = ByteArrayOutputStream(16 * 1024)
+                if (bitmap.compress(Bitmap.CompressFormat.JPEG, THUMB_QUALITY, out)) out.toByteArray() else null
+            } finally { bitmap.recycle() }
+        }.getOrNull()
     }
 
     /**

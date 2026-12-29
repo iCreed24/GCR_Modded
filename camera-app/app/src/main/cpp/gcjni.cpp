@@ -176,13 +176,13 @@ static bool readFilmRecipe(JNIEnv* env, jint style, jintArray values, gccore::Fi
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray recipeValues, jintArray pixels) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray recipeValues, jint step, jintArray pixels) {
     gccore::FilmRecipe recipe;
     if (!readFilmRecipe(env, style, recipeValues, recipe)) return JNI_FALSE;
-    if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || !gccore::validFilm(style)) return JNI_FALSE;
+    if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step!=2 && step!=3) || w%step || h%step || !gccore::validFilm(style)) return JNI_FALSE;
     const auto size = env->GetArrayLength(input);
     const auto count = env->GetArrayLength(pixels);
-    if (count < static_cast<jlong>(w)*h/4 || size < static_cast<jlong>(w)*h*3/2) return JNI_FALSE;
+    if (count < static_cast<jlong>(w)*h/(step*step) || size < static_cast<jlong>(w)*h*3/2) return JNI_FALSE;
     jbyte* data = env->GetByteArrayElements(input, nullptr);
     if (!data) return JNI_FALSE;
     jint* out = env->GetIntArrayElements(pixels, nullptr);
@@ -190,33 +190,45 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jb
         env->ReleaseByteArrayElements(input, data, JNI_ABORT);
         return JNI_FALSE;
     }
-    const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, reinterpret_cast<uint32_t*>(out), count, &recipe);
+    const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, reinterpret_cast<uint32_t*>(out), count, &recipe, step);
     env->ReleaseIntArrayElements(pixels, out, ok ? 0 : JNI_ABORT);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality, jlongArray timingValues) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality, jlongArray timingValues, jintArray thumbnailPixels) {
     gccore::FilmRecipe recipe;
     if (!readFilmRecipe(env, style, recipeValues, recipe)) return nullptr;
-    if (!input || !timingValues || env->GetArrayLength(timingValues)!=3) return nullptr;
+    if (!input || !timingValues || env->GetArrayLength(timingValues)!=7) return nullptr;
     const auto size = env->GetArrayLength(input);
     jbyte* data = env->GetByteArrayElements(input, nullptr);
     if (!data) return nullptr;
     unsigned char* output = nullptr;
     unsigned long length = 0;
     gccore::FilmTimings timings;
-    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe, &timings);
+    constexpr size_t thumbCapacity=gccore::FILM_THUMB_EDGE*gccore::FILM_THUMB_EDGE;
+    gccore::FilmThumbnail thumbnail;
+    if (thumbnailPixels && env->GetArrayLength(thumbnailPixels)>=static_cast<jsize>(thumbCapacity)) {
+        thumbnail.pixels=static_cast<uint32_t*>(std::malloc(thumbCapacity*sizeof(uint32_t)));
+        thumbnail.capacity=thumbCapacity;
+    }
+    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe, &timings, &thumbnail);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     jbyteArray result = nullptr;
     if (ok && length <= static_cast<unsigned long>(std::numeric_limits<jsize>::max())) {
-        const jlong v[3] = {static_cast<jlong>(timings.decodeUs), static_cast<jlong>(timings.gradeUs), static_cast<jlong>(timings.encodeUs)};
-        env->SetLongArrayRegion(timingValues, 0, 3, v);
-        if (env->ExceptionCheck()) { std::free(output); return nullptr; }
+        const jlong v[7] = {static_cast<jlong>(timings.decodeUs), static_cast<jlong>(timings.gradeUs),
+            static_cast<jlong>(timings.encodeUs), static_cast<jlong>(timings.thumbUs),
+            timings.workers, thumbnail.width, thumbnail.height};
+        env->SetLongArrayRegion(timingValues, 0, 7, v);
+        if (!env->ExceptionCheck() && thumbnail.pixels && thumbnail.width>0 && thumbnail.height>0)
+            env->SetIntArrayRegion(thumbnailPixels,0,thumbnail.width*thumbnail.height,
+                reinterpret_cast<const jint*>(thumbnail.pixels));
+        if (env->ExceptionCheck()) { std::free(thumbnail.pixels); std::free(output); return nullptr; }
         result = env->NewByteArray(static_cast<jsize>(length));
         if (result) env->SetByteArrayRegion(result, 0, static_cast<jsize>(length), reinterpret_cast<const jbyte*>(output));
     }
+    std::free(thumbnail.pixels);
     std::free(output);
     return result;
 }

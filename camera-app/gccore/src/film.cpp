@@ -21,11 +21,11 @@ void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b) {
     }
 }
 
-template<int Style, int Base=0, bool Grain=false> static void previewFast(const uint8_t* nv21, int w, int h, uint32_t* output, const detail::RecipeTransform* recipe = nullptr) {
+template<int Step, int Style, int Base=0, bool Grain=false> static void previewFast(const uint8_t* nv21, int w, int h, uint32_t* output, const detail::RecipeTransform* recipe) {
     const size_t pixels = static_cast<size_t>(w)*h;
-    for (int y = 0; y < h; y += 2) {
-        for (int x = 0; x < w; x += 2) {
-            const size_t uv = pixels + static_cast<size_t>(y/2)*w + x;
+    for (int y = 0; y < h; y += Step) {
+        for (int x = 0; x < w; x += Step) {
+            const size_t uv = pixels + static_cast<size_t>(y/2)*w + (x & ~1);
             // Android NV21, BT.601 limited-range assumption; validate against device JPEG.
             const int c = std::max(0, static_cast<int>(nv21[static_cast<size_t>(y)*w+x])-16);
             const int v = static_cast<int>(nv21[uv])-128;
@@ -33,30 +33,33 @@ template<int Style, int Base=0, bool Grain=false> static void previewFast(const 
             uint8_t r = clip((298*c+409*v+128)/256);
             uint8_t g = clip((298*c-100*u-208*v+128)/256);
             uint8_t b = clip((298*c+516*u+128)/256);
-            if constexpr (Style == 5) recipe->pixel<Base,Grain>(r,g,b,x/2,y/2);
+            if constexpr (Style == 5) recipe->pixel<Base,Grain>(r,g,b,x/Step,y/Step);
             else filmPixelFast<Style>(r, g, b);
             *output++ = 0xff000000u | (static_cast<uint32_t>(r)<<16) | (static_cast<uint32_t>(g)<<8) | b;
         }
     }
 }
-bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint32_t* output, size_t count, const FilmRecipe* recipe) {
-    if (!nv21 || !output || !validFilm(style) || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2) return false;
-    const size_t pixels = static_cast<size_t>(w)*h;
-    if (size < pixels*3/2 || count < pixels/4 || (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
+template<int Step> static bool previewDispatch(const uint8_t* nv21,int w,int h,int style,uint32_t* output,const FilmRecipe* recipe) {
     switch (style) {
-        case 1: previewFast<1>(nv21,w,h,output); break;
-        case 2: previewFast<2>(nv21,w,h,output); break;
-        case 3: previewFast<3>(nv21,w,h,output); break;
-        case 4: previewFast<4>(nv21,w,h,output); break;
+        case 1: previewFast<Step,1>(nv21,w,h,output,nullptr); break;
+        case 2: previewFast<Step,2>(nv21,w,h,output,nullptr); break;
+        case 3: previewFast<Step,3>(nv21,w,h,output,nullptr); break;
+        case 4: previewFast<Step,4>(nv21,w,h,output,nullptr); break;
         case 5: {
             const detail::RecipeTransform transform(*recipe);
             transform.dispatch([&](auto base, auto grain) {
-                previewFast<5,decltype(base)::value,decltype(grain)::value>(nv21,w,h,output,&transform);
+                previewFast<Step,5,decltype(base)::value,decltype(grain)::value>(nv21,w,h,output,&transform);
             });
             break;
         }
         default: return false;
     }
     return true;
+}
+bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint32_t* output, size_t count, const FilmRecipe* recipe, int step) {
+    if (!nv21 || !output || !validFilm(style) || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step!=2 && step!=3) || w%step || h%step) return false;
+    const size_t pixels = static_cast<size_t>(w)*h;
+    if (size < pixels*3/2 || count < pixels/(step*step) || (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
+    return step==2 ? previewDispatch<2>(nv21,w,h,style,output,recipe) : previewDispatch<3>(nv21,w,h,style,output,recipe);
 }
 }

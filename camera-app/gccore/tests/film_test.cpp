@@ -3,6 +3,7 @@
 #include "../src/film_fast.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <vector>
 #ifdef TEST_JPEG
@@ -107,6 +108,17 @@ int main() {
     assert(filmPreview(dark,6,2,2,5,&edited,1,&recipe) && (edited&255)>(neutral&255));
     assert(filmPreview(bright,6,2,2,5,&neutral,1,&flat));
     assert(filmPreview(bright,6,2,2,5,&edited,1,&recipe) && (edited&255)<(neutral&255));
+    // Adaptive 3:1 sampling uses the correct interleaved UV pair even at odd x/y.
+    uint8_t sampleNv[54]{};
+    std::fill(sampleNv,sampleNv+36,128);
+    for (size_t i=36;i<54;i+=2) { sampleNv[i]=140; sampleNv[i+1]=105; }
+    uint32_t halfPreview[9]{}, savePreview[4]{};
+    assert(filmPreview(sampleNv,sizeof sampleNv,6,6,5,halfPreview,9,&flat,2));
+    assert(filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,4,&flat,3));
+    for (auto v:savePreview) assert(v==halfPreview[0]);
+    assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,3,&flat,3));
+    assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,4,&flat,1));
+    assert(!filmPreview(nv21,sizeof nv21,2,2,5,savePreview,4,&flat,3));
 #ifdef TEST_JPEG
     // Full-resolution noisy gradient, forcing compressed destination growth.
     jpeg_compress_struct c{}; jpeg_error_mgr ce{}; c.err=jpeg_std_error(&ce);
@@ -142,14 +154,41 @@ int main() {
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
     recipe={}; recipe.base=2; recipe.contrast=-2; recipe.grain=3;
     FilmTimings timing;
-    assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing));
+    std::vector<uint32_t> thumbbuf(FILM_THUMB_EDGE*FILM_THUMB_EDGE,0);
+    FilmThumbnail thumb{thumbbuf.data(),thumbbuf.size()};
+    assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
+    assert(timing.workers==2 && thumb.width==320 && thumb.height==240);
+    assert(timing.thumbUs>0);
+    for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+        const auto v=thumbbuf[i];
+        assert((v>>24)==255 && ((v>>16)&255)==(v&255) && ((v>>8)&255)==(v&255));
+    }
+    unsigned char* serial=nullptr; unsigned long serialLen=0;
+    FilmTimings serialTiming;
+    assert(filmJpeg(input,size,5,95,&serial,&serialLen,&recipe,&serialTiming,nullptr,false));
+    assert(serialTiming.workers==1 && serialLen==len && !std::memcmp(serial,out,len));
+    free(serial); serial=nullptr;
     assert(timing.decodeUs>0 && timing.gradeUs>0 && timing.encodeUs>0);
     d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==1 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
-    recipe={}; recipe.warmth=3; recipe.saturation=-1; recipe.shadows=2;
-    assert(filmJpeg(input,size,5,95,&out,&len,&recipe));
+    recipe={}; recipe.warmth=3; recipe.saturation=-1; recipe.shadows=2; recipe.grain=4;
+    std::fill(thumbbuf.begin(),thumbbuf.end(),0);
+    assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
+    assert(timing.workers==2 && thumb.width==320 && thumb.height==240);
+    bool color=false;
+    for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+        const auto v=thumbbuf[i]; assert((v>>24)==255);
+        color|=((v>>16)&255)!=(v&255);
+    }
+    assert(color);
+    // A tiny thumbnail buffer must not affect successful JPEG grading.
+    FilmThumbnail undersized{thumbbuf.data(),1};
+    assert(filmJpeg(input,size,5,95,&serial,&serialLen,&recipe,&serialTiming,&undersized,false));
+    assert(undersized.width==0 && undersized.height==0);
+    assert(serialTiming.workers==1 && serialLen==len && !std::memcmp(serial,out,len));
+    free(serial); serial=nullptr;
     d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
@@ -159,6 +198,9 @@ int main() {
     assert(timing.decodeUs==0 && timing.gradeUs==0 && timing.encodeUs==0);
     assert(!filmJpeg(input,size,5,95,&out,&len));
     assert(!filmJpeg(input,size/2,1,95,&out,&len));
+    recipe.contrast=0;
+    assert(!filmJpeg(input,size/2,5,95,&out,&len,&recipe,&timing,&thumb));
+    assert(thumb.width==0 && thumb.height==0 && timing.workers==0);
     assert(out==nullptr && len==0);
     free(input);
     uint8_t bad[8]={}; assert(!filmJpeg(bad,sizeof bad,1,95,&out,&len));

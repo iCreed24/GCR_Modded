@@ -19,7 +19,8 @@ target_compile_options(gccore PRIVATE -Wall -Wextra -O2)
 # Reading the ISP's JPEG (matchIsp) needs libjpeg(-turbo); the parent provides a `jpeg` target
 if(GCCORE_WITH_JPEG)
     target_sources(gccore PRIVATE src/jpeg.cpp src/film_jpeg.cpp)
-    target_link_libraries(gccore PUBLIC jpeg)
+    find_package(Threads REQUIRED)
+    target_link_libraries(gccore PUBLIC jpeg Threads::Threads)
     target_compile_definitions(gccore PUBLIC GCCORE_WITH_JPEG=1)
 endif()
 

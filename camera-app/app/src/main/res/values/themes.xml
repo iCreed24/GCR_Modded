@@ -12,8 +12,8 @@
 
     <style name="Theme.GcCamera.FilmDialog" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#FFEAB365</item>
-        <item name="android:colorBackground">#FF1D2023</item>
-        <item name="android:windowBackground">#FF202326</item>
+        <item name="android:colorBackground">#FF171815</item>
+        <item name="android:windowBackground">#FF22241E</item>
         <item name="android:textColorPrimary">#FFF1EEE6</item>
         <item name="android:textColorSecondary">#FFA5A39B</item>
     </style>
@@ -52,7 +52,7 @@
         <item name="android:layout_gravity">center</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">11sp</item>
-        <item name="android:textColor">@color/on_surface</item>
+        <item name="android:textColor">@color/slr_ink</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>

@@ -60,18 +60,18 @@ class ExposureMeterView(context: Context, attrs: AttributeSet?) : View(context, 
         invalidate()
     }
 
-    private val titlePaint = textPaint(10f, R.color.on_surface_muted)
-    private val numberPaint = textPaint(9f, R.color.on_surface_muted, false, Paint.Align.CENTER)
-    private val tick = strokePaint(R.color.on_surface_muted, 1f)
-    private val tickMajor = strokePaint(R.color.on_surface, 1.5f)
-    private val marker = fillPaint(R.color.accent)
+    private val titlePaint = textPaint(10f, R.color.slr_muted)
+    private val numberPaint = textPaint(9f, R.color.slr_muted, false, Paint.Align.CENTER)
+    private val tick = strokePaint(R.color.slr_muted, 1f)
+    private val tickMajor = strokePaint(R.color.slr_ink, 1.5f)
+    private val marker = fillPaint(R.color.slr_amber)
     private val markerOut = fillPaint(R.color.warning)
-    private val markerHollow = strokePaint(R.color.accent, 1.5f)
-    private val valuePaint = textPaint(10f, R.color.on_surface, true, Paint.Align.RIGHT)
+    private val markerHollow = strokePaint(R.color.slr_amber, 1.5f)
+    private val valuePaint = textPaint(10f, R.color.slr_ink, true, Paint.Align.RIGHT)
     private val path = Path()
     private val rect = RectF()
-    private val bg = fillPaint(R.color.surface)
-    private val border = strokePaint(R.color.outline, 1f)
+    private val bg = fillPaint(R.color.slr_recess)
+    private val border = strokePaint(R.color.slr_border, 1f)
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!interactive) return false

@@ -41,11 +41,11 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
             }
         }
 
-    private val bg = fillPaint(R.color.surface)
-    private val rule = strokePaint(R.color.outline, 1f)
-    private val sel = fillPaint(R.color.accent)
-    private val text = textPaint(14f, R.color.on_surface, true, Paint.Align.CENTER)
-    private val textSel = textPaint(14f, R.color.accent, true, Paint.Align.CENTER)
+    private val bg = fillPaint(R.color.slr_recess)
+    private val rule = strokePaint(R.color.slr_border, 1f)
+    private val sel = fillPaint(R.color.slr_amber)
+    private val text = textPaint(14f, R.color.slr_ink, true, Paint.Align.CENTER)
+    private val textSel = textPaint(14f, R.color.slr_body, true, Paint.Align.CENTER)
     private val rect = RectF()
     private val inset = dp(3f)
 
@@ -67,8 +67,8 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
         val baseline = centreBaseline(text, h / 2)
         for (i in labels.indices) {
             if (i == selected) {
-                // Index mark on the exposure-mode dial, rather than a filled app tab.
-                c.drawRect(edges[i] + inset, h-dp(4f), edges[i+1]-inset, h-dp(1f), sel)
+                // Amber insert identifies the active exposure mode.
+                c.drawRoundRect(edges[i]+dp(1f),dp(2f),edges[i+1]-dp(1f),h-dp(2f),dp(3f),dp(3f),sel)
             }
             if(i>0) c.drawLine(edges[i],dp(9f),edges[i],h-dp(9f),rule)
             val cx = (edges[i] + edges[i + 1]) / 2

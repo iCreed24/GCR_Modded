@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/outline">
+    android:color="@color/slr_border">
     <item>
         <selector>
             <item android:state_activated="true">
                 <shape android:shape="rectangle">
-                    <solid android:color="@color/accent" />
+                    <solid android:color="@color/slr_control" />
+                    <stroke android:color="@color/slr_amber" android:width="1dp" />
                     <corners android:radius="2dp" />
                 </shape>
             </item>
             <item>
                 <shape android:shape="rectangle">
-                    <solid android:color="@color/surface_variant" />
-                    <stroke android:color="@color/outline" android:width="1dp" />
+                    <solid android:color="@color/slr_control" />
+                    <stroke android:color="@color/slr_border" android:width="1dp" />
                     <corners android:radius="2dp" />
                 </shape>
             </item>

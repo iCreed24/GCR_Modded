@@ -907,12 +907,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun showRollArchive(offset:Int=0) {
         if(!rollAvailable())return
         val rolls=runCatching {rollStore.archive(offset)}.getOrElse {rollToast("Archive unavailable");return}
-        val choices=rolls.map {r->"${r.name} · ${r.count} • "+(if(r.ready)"Developed" else "${r.developed}/${r.count} developed")}.toMutableList()
-        if(rolls.size==40)choices.add("More rolls")
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
-            .setTitle("Film lab")
-            .setItems(choices.toTypedArray()) {d,i->d.dismiss();main.post {if(i==rolls.size)showRollArchive(offset+40) else showRoll(rolls[i].id)}}
-            .setNegativeButton("Back") {_,_->main.post {showRollLab()}}.create()
+        val dialog=RollArchiveDialog.create(this,rolls,offset>0,rolls.size==40,
+            onRoll={id->main.post {showRoll(id)}},
+            onPrevious={main.post {showRollArchive((offset-40).coerceAtLeast(0))}},
+            onMore={main.post {showRollArchive(offset+40)}},
+            onBack={main.post {showRollLab()}})
         rollDialog(dialog)
     }
     private fun showRoll(id:String) {

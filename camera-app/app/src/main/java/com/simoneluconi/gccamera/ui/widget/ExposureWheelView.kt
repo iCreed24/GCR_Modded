@@ -38,19 +38,19 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
     var contentRotation = 0f
         set(v) { if(field!=v) { field=v; invalidate() } }
 
-    private val rim = fillPaint(R.color.surface_variant)
-    private val face = fillPaint(R.color.background)
-    private val line = strokePaint(R.color.outline,1f)
-    private val mark = strokePaint(R.color.on_surface_muted,1.25f)
-    private val markShadow = strokePaint(R.color.background,1.25f)
-    private val bevel = strokePaint(R.color.on_surface_muted,.7f)
-    private val pointer = fillPaint(R.color.accent)
+    private val rim = fillPaint(R.color.slr_control)
+    private val face = fillPaint(R.color.slr_recess)
+    private val line = strokePaint(R.color.slr_border,1f)
+    private val mark = strokePaint(R.color.slr_muted,1.25f)
+    private val markShadow = strokePaint(R.color.slr_body,1.25f)
+    private val bevel = strokePaint(R.color.slr_muted,.7f)
+    private val pointer = fillPaint(R.color.slr_amber)
     private val triangle = Path()
-    private val accent = strokePaint(R.color.accent,2f)
-    private val label = textPaint(10f,R.color.accent,true,Paint.Align.CENTER)
-    private val digits = textPaint(17f,R.color.accent,true,Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
-    private val muted = textPaint(12f,R.color.on_surface_muted,true,Paint.Align.CENTER)
-    private val arrow = textPaint(19f,R.color.accent,true,Paint.Align.CENTER)
+    private val accent = strokePaint(R.color.slr_amber,2f)
+    private val label = textPaint(10f,R.color.slr_amber,true,Paint.Align.CENTER)
+    private val digits = textPaint(17f,R.color.slr_amber,true,Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
+    private val muted = textPaint(12f,R.color.slr_muted,true,Paint.Align.CENTER)
+    private val arrow = textPaint(19f,R.color.slr_amber,true,Paint.Align.CENTER)
 
     fun setTarget(title: String, readout: String, active: Boolean) {
         if(target==title && value==readout && adjustable==active) return
@@ -63,7 +63,7 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
     override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
         if(h>0) rim.shader=LinearGradient(0f,0f,0f,h.toFloat(),
-            intArrayOf(color(R.color.dial_metal_light),color(R.color.dial_metal_dark),color(R.color.dial_metal_light)),
+            intArrayOf(color(R.color.slr_metal_light),color(R.color.slr_metal_dark),color(R.color.slr_metal_light)),
             floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
     }
 
@@ -76,6 +76,7 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
         c.drawCircle(cx,cy,r*.76f,face)
         c.drawCircle(cx,cy,r*.78f,bevel)
         c.drawCircle(cx,cy,r*.72f,line)
+        c.drawCircle(cx,cy,r*.70f,line)
         for(i in 0 until 48) {
             val a=(i*7.5f+angle)*Math.PI/180
             val x=cos(a).toFloat(); val y=sin(a).toFloat()

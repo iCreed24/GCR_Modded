@@ -43,9 +43,9 @@ internal object FilmLibraryDialog {
     private val ink = Color.rgb(244,239,226)
     private val muted = Color.rgb(182,176,160)
     private val amber = Color.rgb(243,180,92)
-    private val surface = Color.rgb(35,34,31)
-    private val edge = Color.rgb(72,68,60)
-    private val dark = Color.rgb(22,22,20)
+    private val surface = Color.rgb(39,41,35)
+    private val edge = Color.rgb(85,86,75)
+    private val dark = Color.rgb(16,17,15)
 
     private data class Stock(val film: FilmSimulation, val name: String, val recipe: NamedFilmRecipe? = null,
                              val detail: String = name, val catalog: FilmStock? = null) {
@@ -122,7 +122,7 @@ internal object FilmLibraryDialog {
         }
         val shelf=LinearLayout(activity).apply {
             orientation=LinearLayout.VERTICAL
-            background=ColorDrawable(0xff805635.toInt())
+            background=ColorDrawable(0xff9a693d.toInt())
         }
         scroll.addView(shelf,android.widget.FrameLayout.LayoutParams(-1,-2))
         val foot=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -156,10 +156,10 @@ internal object FilmLibraryDialog {
                 val token=active to starred
                 if(card.tag==token) return@forEach
                 card.tag=token
-                card.background=ColorDrawable(0xff805635.toInt())
+                card.background=ColorDrawable(0xff9a693d.toInt())
                 card.isSelected=active
                 val frame=card.getChildAt(1)
-                frame.background=shape(if(active) 0xff46301b.toInt() else 0xff241d15.toInt(),if(active) amber else 0xff62462d.toInt(),1)
+                frame.background=shape(if(active) 0xff332719.toInt() else 0xff171815.toInt(),if(active) amber else 0xff63482f.toInt(),1)
                 val mark=(frame as LinearLayout).getChildAt(0) as TextView
                 val original=mark.tag as String
                 mark.text=original+(if(starred) "  ★" else "")+(if(active) "  ●" else "")
@@ -199,7 +199,7 @@ internal object FilmLibraryDialog {
                 gravity=Gravity.CENTER
                 setPadding(dp(12),dp(15),dp(12),dp(15))
             },LinearLayout.LayoutParams(-1,-2))
-            entries.forEachIndexed { index, stock ->
+            entries.forEach { stock ->
                 val card=LinearLayout(activity).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                     isFocusable=true
@@ -210,8 +210,8 @@ internal object FilmLibraryDialog {
                     orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
-                val filmMark=txt("%02d  ·  %s".format(index+1,
-                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) com.simoneluconi.gccamera.camera.FilmLutCatalog.badge(stock.catalog.recipe.base) else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                val filmMark=txt(
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) com.simoneluconi.gccamera.camera.FilmLutCatalog.badge(stock.catalog.recipe.base) else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
                 filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {
@@ -245,7 +245,7 @@ internal object FilmLibraryDialog {
                     card.setOnLongClickListener { dialog.dismiss(); onCopyStock(item); true }
                 }
                 buttons.add(stock to card)
-                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.id!=null || tab==0) 92 else 66)))
+                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.id!=null || tab==0) 84 else 64)))
             }
             refreshCards()
             scroll.post {

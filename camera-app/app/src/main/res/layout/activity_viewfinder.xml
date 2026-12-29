@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
+    android:background="@color/slr_body"
     android:orientation="horizontal">
 
     <com.simoneluconi.gccamera.ui.widget.AspectFrameLayout
@@ -154,27 +154,27 @@
         android:paddingEnd="6dp"
         android:paddingBottom="6dp">
 
-        <com.simoneluconi.gccamera.ui.widget.ModeSelectorView
-            android:id="@+id/mode"
-            android:layout_width="match_parent"
-            android:layout_height="32dp" />
-
         <com.simoneluconi.gccamera.ui.widget.NegativeTabView
             android:id="@+id/btn_film"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="5dp"
+            android:layout_height="50dp"
             android:clickable="true"
             android:focusable="true" />
 
         <com.simoneluconi.gccamera.ui.widget.NegativeTabView
             android:id="@+id/btn_advance"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="34dp"
             android:layout_marginTop="3dp"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone" />
+
+        <com.simoneluconi.gccamera.ui.widget.ModeSelectorView
+            android:id="@+id/mode"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="5dp" />
 
         <!-- Compact exposure readout bank and shared detented adjustment wheel. -->
         <com.simoneluconi.gccamera.ui.widget.ValueRowView
@@ -216,13 +216,13 @@
         <com.simoneluconi.gccamera.ui.widget.ExposureMeterView
             android:id="@+id/meter"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="42dp"
             android:layout_marginTop="4dp" />
 
         <!-- RAW is a setting and the flash chip sits on the viewfinder: easy to touch by accident -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginTop="3dp"
             android:orientation="horizontal">
 
@@ -247,6 +247,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
+                    android:tint="@color/slr_ink"
                     android:src="@drawable/ic_settings" />
             </FrameLayout>
         </LinearLayout>

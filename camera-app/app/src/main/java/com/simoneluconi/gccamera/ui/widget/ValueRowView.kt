@@ -27,14 +27,15 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     var contentRotation=0f
         set(v) { if(field!=v) { field=v; invalidate() } }
 
-    private val highlight=fillPaint(R.color.surface_variant)
-    private val line=strokePaint(R.color.outline,1f)
-    private val index=fillPaint(R.color.accent)
-    private val title=textPaint(10f,R.color.on_surface_muted,true)
-    private val titleActive=textPaint(10f,R.color.accent,true)
-    private val digits=textPaint(17f,R.color.on_surface,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
-    private val selectedDigits=textPaint(18f,R.color.accent,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
-    private val digitsAuto=textPaint(16f,R.color.on_surface_muted,false,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
+    private val recess=fillPaint(R.color.slr_recess)
+    private val highlight=fillPaint(R.color.slr_control)
+    private val line=strokePaint(R.color.slr_border,1f)
+    private val index=fillPaint(R.color.slr_amber)
+    private val title=textPaint(10f,R.color.slr_muted,true)
+    private val titleActive=textPaint(10f,R.color.slr_amber,true)
+    private val digits=textPaint(17f,R.color.slr_ink,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
+    private val selectedDigits=textPaint(18f,R.color.slr_amber,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
+    private val digitsAuto=textPaint(17f,R.color.slr_ink,false,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
     private var downX=0f
     private var lastX=0f
     private var stepped=false
@@ -46,8 +47,8 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
 
     override fun onDraw(c: Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
-        if(wheelSelected || dragging) c.drawRect(0f,0f,w,h,highlight)
-        c.drawLine(0f,h-.5f,w,h-.5f,line)
+        c.drawRoundRect(dp(1f),dp(1f),w-dp(1f),h-dp(1f),dp(3f),dp(3f),if(wheelSelected || dragging) highlight else recess)
+        c.drawRoundRect(dp(1f),dp(1f),w-dp(1f),h-dp(1f),dp(3f),dp(3f),line)
         if(wheelSelected) c.drawRect(0f,dp(3f),dp(2f),h-dp(3f),index)
         c.save()
         c.rotate(contentRotation,w/2,h/2)

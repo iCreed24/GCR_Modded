@@ -28,6 +28,16 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** A bounded strip: at most five thumbnails plus one sampled screen-size image. */
 internal object RollViewer {
+    private class Perforations(context:android.content.Context):android.view.View(context) {
+        private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {color=0xff996b3c.toInt()}
+        override fun onDraw(c:android.graphics.Canvas) {
+            val w=width.toFloat();val h=height.toFloat()
+            for(i in 0..5) {
+                val x=w*(i+.5f)/6f
+                c.drawRoundRect(x-w*.045f,h*.18f,x+w*.045f,h*.82f,1f,1f,paint)
+            }
+        }
+    }
     fun create(activity:Activity,frames:List<RollFrame>,lab:FilmLab,onClose:()->Unit):Dialog {
         require(frames.isNotEmpty())
         val executor=Executors.newSingleThreadExecutor()
@@ -47,11 +57,11 @@ internal object RollViewer {
             typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
             if(click!=null){background=panel(0xff2b251e.toInt());setOnClickListener{click()}}
         }
-        val root=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL;setBackgroundColor(0xff15130f.toInt());setPadding(dp(5),dp(4),dp(5),dp(4))}
+        val root=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL;setBackgroundColor(0xff10110f.toInt());setPadding(dp(5),dp(4),dp(5),dp(4))}
         val bar=LinearLayout(activity).apply {gravity=Gravity.CENTER_VERTICAL}
         val main=ImageView(activity).apply {scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.BLACK)}
         val status=text("")
-        val strip=LinearLayout(activity).apply {gravity=Gravity.CENTER;setBackgroundColor(0xff704e31.toInt())}
+        val strip=LinearLayout(activity).apply {gravity=Gravity.CENTER;setBackgroundColor(0xff936236.toInt())}
         val scroll=HorizontalScrollView(activity).apply {isHorizontalScrollBarEnabled=false;addView(strip)}
         val mode=text("")
         val prev=text("‹"); val next=text("›"); val close=text("×") {dialog.dismiss()}
@@ -103,13 +113,14 @@ internal object RollViewer {
                 val start=(selected-2).coerceIn(0,(frames.size-5).coerceAtLeast(0))
                 for(i in start until minOf(start+5,frames.size)) {
                     val cell=LinearLayout(activity).apply {
-                        orientation=LinearLayout.VERTICAL;setPadding(dp(3),dp(3),dp(3),dp(3))
-                        background=panel(0xff1b1611.toInt(),if(i==selected)amber else 0xff79573a.toInt())
+                        orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(2),dp(4),dp(2))
+                        background=panel(0xff171815.toInt(),if(i==selected)amber else 0xff79573a.toInt())
                         setOnClickListener {index=i;render()}
                     }
                     val thumb=ImageView(activity).apply {scaleType=ImageView.ScaleType.CENTER_INSIDE}
+                    cell.addView(Perforations(activity),LinearLayout.LayoutParams(-1,dp(8)))
                     cell.addView(thumb,LinearLayout.LayoutParams(-1,0,1f))
-                    cell.addView(text("▪ %02d ▪".format(frames[i].number)),LinearLayout.LayoutParams(-1,dp(22)))
+                    cell.addView(text("%02d".format(frames[i].number)).apply {textSize=11f},LinearLayout.LayoutParams(-1,dp(16)))
                     strip.addView(cell,LinearLayout.LayoutParams(dp(100),-1).apply {marginEnd=dp(2)})
                     targets.add(i to thumb)
                 }

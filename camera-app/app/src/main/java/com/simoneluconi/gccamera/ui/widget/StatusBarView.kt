@@ -30,16 +30,16 @@ class StatusBarView(context: Context, attrs: AttributeSet?) : View(context, attr
     var film = ""
     var minimal=false
 
-    private val bg = fillPaint(R.color.status_bar_bg)
-    private val text = textPaint(12f, R.color.on_surface, true)
-    private val muted = textPaint(12f, R.color.on_surface_muted)
+    private val bg = fillPaint(R.color.slr_hud)
+    private val text = textPaint(12f, R.color.slr_ink, true)
+    private val muted = textPaint(12f, R.color.slr_muted)
     private val warn = textPaint(12f, R.color.error, true)
     private val batteryLow = fillPaint(R.color.error)
-    private val batteryFill = fillPaint(R.color.on_surface)
+    private val batteryFill = fillPaint(R.color.slr_ink)
     private val batteryCharge = fillPaint(R.color.ok)
-    private val batteryOutline = strokePaint(R.color.on_surface, 1.2f)
-    private val boltFill = fillPaint(R.color.on_accent)
-    private val boltEdge = strokePaint(R.color.on_surface, 1.5f).apply { strokeJoin = Paint.Join.ROUND }
+    private val batteryOutline = strokePaint(R.color.slr_ink, 1.2f)
+    private val boltFill = fillPaint(R.color.slr_body)
+    private val boltEdge = strokePaint(R.color.slr_ink, 1.5f).apply { strokeJoin = Paint.Join.ROUND }
     private val bolt = Path()
     private val rect = RectF()
 

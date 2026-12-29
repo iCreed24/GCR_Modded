@@ -20,4 +20,16 @@
     <color name="dial_metal_light">#FFC9C2B3</color>
     <color name="dial_metal_dark">#FF928B7D</color>
     <color name="film_rail">#FFB99161</color>
+    <!-- Shooting instruments remain charcoal regardless of the settings theme. -->
+    <color name="slr_body">#FF171815</color>
+    <color name="slr_recess">#FF10110F</color>
+    <color name="slr_control">#FF292B26</color>
+    <color name="slr_border">#FF55564B</color>
+    <color name="slr_ink">#FFF2E9D6</color>
+    <color name="slr_muted">#FFC0B9A6</color>
+    <color name="slr_amber">#FFF3BA65</color>
+    <color name="slr_metal_light">#FF96978A</color>
+    <color name="slr_metal_dark">#FF41443C</color>
+    <color name="slr_hud">#E610110F</color>
+    <color name="slr_film">#FF8A5B32</color>
 </resources>

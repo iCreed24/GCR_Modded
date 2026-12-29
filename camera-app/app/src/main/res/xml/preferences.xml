@@ -77,6 +77,19 @@
 
     <PreferenceScreen app:key="tab_display">
         <ListPreference app:layout="@layout/camera_preference"
+            app:defaultValue="green"
+            app:entries="@array/finder_color_entries"
+            app:entryValues="@array/finder_color_values"
+            app:iconSpaceReserved="false"
+            app:key="finder_color"
+            app:title="@string/pref_finder_color"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false"
+            app:key="finder_meter_circle"
+            app:title="@string/pref_finder_meter_circle" />
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="olive"
             app:entries="@array/lcd_style_entries"
             app:entryValues="@array/lcd_style_values"

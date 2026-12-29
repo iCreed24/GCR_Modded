@@ -32,6 +32,8 @@ class Prefs(private val context: Context) {
             .putString("stock_reference",clean.referenceId).apply()
     }
 
+    val finderColor get() = sp.getString("finder_color","green") ?: "green"
+    val finderMeterCircle get() = sp.getBoolean("finder_meter_circle",false)
     val lcdAmber get() = sp.getString("lcd_style","olive")=="amber"
     val hudStyle get() = sp.getString("hud_style","classic").orEmpty().takeIf { it in setOf("classic","minimal","technical") } ?: "classic"
     val showHistogram get() = hudStyle=="technical" || (hudStyle=="classic" && histogram)

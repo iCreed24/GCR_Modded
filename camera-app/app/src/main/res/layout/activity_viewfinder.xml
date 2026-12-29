@@ -12,33 +12,41 @@
         android:layout_height="match_parent"
         android:background="#FF000000">
 
-        <SurfaceView
-            android:id="@+id/preview"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <ImageView
-            android:id="@+id/film_preview"
+        <!-- Preview, graded bitmap, review and AF overlay share exactly the same image rectangle. -->
+        <FrameLayout
+            android:id="@+id/finder_image"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#FF000000"
-            android:scaleType="fitXY"
-            android:importantForAccessibility="no"
-            android:visibility="gone" />
+            android:layout_gravity="center">
 
-        <ImageView
-            android:id="@+id/review"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="#FF000000"
-            android:importantForAccessibility="no"
-            android:scaleType="fitCenter"
-            android:visibility="gone" />
+            <SurfaceView
+                android:id="@+id/preview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
-        <com.simoneluconi.gccamera.ui.widget.ViewfinderOverlayView
-            android:id="@+id/overlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            <ImageView
+                android:id="@+id/film_preview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#FF000000"
+                android:scaleType="fitXY"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/review"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#FF000000"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+
+            <com.simoneluconi.gccamera.ui.widget.ViewfinderOverlayView
+                android:id="@+id/overlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
 
         <!-- The viewfinder's bars, laid out in the user's frame: held vertically, this frame
              takes the viewfinder's swapped size and turns, so the status bar stays at the top
@@ -52,8 +60,8 @@
             <com.simoneluconi.gccamera.ui.widget.StatusBarView
                 android:id="@+id/status"
                 android:layout_width="match_parent"
-                android:layout_height="21dp"
-                android:layout_gravity="top" />
+                android:layout_height="28dp"
+                android:layout_gravity="bottom" />
 
             <TextView
                 android:id="@+id/film_saving"

@@ -310,4 +310,6 @@
     <string name="recipe_page_texture">Texture</string>
     <string name="pref_lcd_style">Instrument LCD</string>
     <string name="panel_menu">MENU</string>
+    <string name="pref_finder_color">Finder illumination (Classic SLR)</string>
+    <string name="pref_finder_meter_circle">Centre metering guide (Classic SLR)</string>
 </resources>

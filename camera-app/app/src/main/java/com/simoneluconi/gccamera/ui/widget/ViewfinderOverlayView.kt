@@ -42,11 +42,15 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
     var opticalFinder = true
         set(v) { if(field!=v) { field=v; invalidate() } }
 
+    var centerMeteringGuide=false
+        set(v) { if(field!=v) { field=v; invalidate() } }
+    var onAfChanged: ((Af)->Unit)? = null
     var levelEnabled = true
     var af = Af.NONE
         set(v) {
             if (field != v) {
                 field = v
+                onAfChanged?.invoke(v)
                 invalidate()
             }
         }
@@ -112,7 +116,7 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         invalidate()
     }
 
-    /** A short white flash on the shutter callback, like a blackout in a real camera. */
+    /** Brief visual shutter indication; Classic SLR uses a blackout. */
     fun shutterBlink() {
         blink = true
         invalidate()
@@ -141,6 +145,7 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
     private val bannerBg = fillPaint(R.color.slr_recess)
     private val bannerWarn = fillPaint(R.color.warning)
     private val bannerText = TextPaint(textPaint(14f, R.color.slr_ink, true))
+    private val blackoutPaint=Paint().apply { color=android.graphics.Color.BLACK }
     private val blinkPaint = fillPaint(R.color.overlay_line)
     private val rect = RectF()
 
@@ -148,7 +153,7 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         val w = width.toFloat()
         val h = height.toFloat()
         if (blink) {
-            c.drawRect(0f, 0f, w, h, blinkPaint)
+            c.drawRect(0f, 0f, w, h, if(opticalFinder) blackoutPaint else blinkPaint)
             return
         }
         // Frame of the picture inside the 4:3 preview
@@ -170,6 +175,10 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
             c.drawRect(fr, 0f, w, h, mask)
         }
         drawGrid(c, fl, ft, fr, fb)
+        if(opticalFinder && centerMeteringGuide) {
+            c.drawCircle(w/2,h/2,h*.145f,gridShadow)
+            c.drawCircle(w/2,h/2,h*.145f,reticle)
+        }
         if (levelEnabled) drawLevel(c, w, h)
         drawAf(c, w, h)
         if (countdown > 0) {

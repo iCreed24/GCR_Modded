@@ -14,7 +14,7 @@ internal object LcdDigits {
         '-', '−', '—' -> 64
         else -> 0
     }
-    private fun supported(ch: Char) = mask(ch)!=0 || ch=='.' || ch==',' || ch=='/' || ch=='"'
+    private fun supported(ch: Char) = mask(ch)!=0 || ch=='.' || ch==',' || ch=='/' || ch=='"' || ch=='+'
     private fun advance(ch: Char) = when(ch) { '.', ',', '"' -> .29f; '/' -> .44f; else -> .68f }
 
     fun draw(c: Canvas, text: String, right: Float, centerY: Float, room: Float,
@@ -44,6 +44,7 @@ internal object LcdDigits {
             if(mask and 32 != 0) c.drawLine(l,t+h*.08f,l,m-h*.08f,p)
             if(mask and 64 != 0) c.drawLine(l+h*.07f,m,r-h*.07f,m,p)
             when(ch) {
+                '+' -> { c.drawLine(l,m,r,m,p); c.drawLine((l+r)/2,m-h*.2f,(l+r)/2,m+h*.2f,p) }
                 '.' -> c.drawPoint(x+h*.10f,b,p)
                 ',' -> c.drawLine(x+h*.15f,b-h*.09f,x+h*.07f,b,p)
                 '/' -> c.drawLine(x+h*.08f,b,x+h*.34f,t,p)

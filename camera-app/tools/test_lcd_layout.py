@@ -64,8 +64,18 @@ class InstrumentLayoutTest(unittest.TestCase):
         self.assertLess(panel_ids.index("@+id/exposure_wheel"), panel_ids.index("@+id/mode"))
         self.assertEqual(self.ids["label_settings"].tag, "TextView")
         self.assertEqual(self.ids["label_settings"].get(NS + "text"), "@string/panel_menu")
-        self.assertEqual(self.ids["status"].get(NS + "layout_height"), "21dp")
+        self.assertEqual(self.ids["status"].get(NS + "layout_height"), "28dp")
         self.assertEqual(ET.parse(ROOT / "res/drawable/panel_button_bg.xml").getroot().tag, "selector")
+
+    def test_finder_image_and_status(self):
+        image = self.ids["finder_image"]
+        self.assertEqual([el.get(NS+"id") for el in image],
+                         ["@+id/preview", "@+id/film_preview", "@+id/review", "@+id/overlay"])
+        for key in ("preview", "film_preview", "review", "overlay"):
+            self.assertEqual(self.ids[key].get(NS+"layout_width"), "match_parent")
+            self.assertEqual(self.ids[key].get(NS+"layout_height"), "match_parent")
+        self.assertEqual(self.ids["status"].get(NS+"layout_gravity"), "bottom")
+        self.assertIn(self.ids["status"], list(self.ids["hud"]))
 
     def test_preference(self):
         prefs = ET.parse(ROOT / "res/xml/preferences.xml").getroot()
@@ -75,6 +85,11 @@ class InstrumentLayoutTest(unittest.TestCase):
         arrays = ET.parse(ROOT / "res/values/arrays.xml").getroot()
         values = arrays.find("string-array[@name='lcd_style_values']")
         self.assertEqual([el.text for el in values], ["olive", "amber"])
+        finder = [el for el in prefs.iter() if el.get(APP+"key")=="finder_color"]
+        self.assertEqual(len(finder),1)
+        self.assertEqual(finder[0].get(APP+"defaultValue"),"green")
+        colors=arrays.find("string-array[@name='finder_color_values']")
+        self.assertEqual([el.text for el in colors],["green","amber","red"])
 
     def test_resource_xml(self):
         for path in (ROOT / "res").rglob("*.xml"):

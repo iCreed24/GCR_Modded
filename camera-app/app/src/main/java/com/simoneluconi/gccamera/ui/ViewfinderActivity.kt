@@ -81,6 +81,7 @@ import com.simoneluconi.gccamera.storage.PhotoWriter
 import com.simoneluconi.gccamera.storage.SaveService
 import com.simoneluconi.gccamera.storage.ShotMeta
 import com.simoneluconi.gccamera.storage.StorageTarget
+import com.simoneluconi.gccamera.ui.widget.FinderGeometry
 import com.simoneluconi.gccamera.ui.widget.InstrumentPalette
 import com.simoneluconi.gccamera.ui.widget.ExposureWheelView
 import com.simoneluconi.gccamera.ui.widget.NegativeTabView
@@ -268,6 +269,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         histogram = findViewById(R.id.histogram)
         btnFlash = findViewById(R.id.btn_flash)
         btnLast = findViewById(R.id.btn_last)
+        overlay.onAfChanged = { status.finderFocus=it }
+        findViewById<View>(R.id.viewfinder).addOnLayoutChangeListener { _,l,t,r,b,ol,ot,orr,ob ->
+            if(r-l!=orr-ol || b-t!=ob-ot) layoutHud()
+        }
 
         orientation = OrientationSensor(this, overlay::setRoll, ::rotateUi)
         // The labels turn, not the buttons: a wide button turned sideways overlapped its neighbours
@@ -1553,20 +1558,59 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     /** Held vertically, the bars' frame takes the viewfinder's swapped size and turns with the user. */
     private fun layoutHud() {
         val vf = hud.parent as View
-        if (vf.width == 0) {
-            vf.post(::layoutHud)
-            return
+        if(vf.width<=0 || vf.height<=0) return
+        val quarter=quarterOf(uiRotation)
+        val vertical=quarter%2!=0
+        val lp=hud.layoutParams
+        val w=if(vertical) vf.height else ViewGroup.LayoutParams.MATCH_PARENT
+        val h=if(vertical) vf.width else ViewGroup.LayoutParams.MATCH_PARENT
+        if(lp.width!=w || lp.height!=h) {
+            lp.width=w; lp.height=h; hud.layoutParams=lp
         }
-        val vertical = Math.round(uiRotation / 90f) % 2 != 0
-        val lp = hud.layoutParams
-        val w = if (vertical) vf.height else ViewGroup.LayoutParams.MATCH_PARENT
-        val h = if (vertical) vf.width else ViewGroup.LayoutParams.MATCH_PARENT
-        if (lp.width != w || lp.height != h) {
-            lp.width = w
-            lp.height = h
-            hud.layoutParams = lp
+        hud.rotation=uiRotation%360f
+        val optical=status.optical
+        fun dp(v:Int)=(v*resources.displayMetrics.density).roundToInt()
+        val band=if(optical) dp(28) else 0
+        val bounds=FinderGeometry.imageRect(vf.width,vf.height,band,quarter)
+        val image=findViewById<View>(R.id.finder_image)
+        val ip=image.layoutParams as android.widget.FrameLayout.LayoutParams
+        val gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
+        if(ip.width!=bounds[2] || ip.height!=bounds[3] || ip.leftMargin!=bounds[0] ||
+            ip.topMargin!=bounds[1] || ip.gravity!=gravity) {
+            ip.width=bounds[2];ip.height=bounds[3];ip.leftMargin=bounds[0];ip.topMargin=bounds[1]
+            ip.gravity=gravity;image.layoutParams=ip
         }
-        hud.rotation = uiRotation % 360f
+
+        val st=status.layoutParams as android.widget.FrameLayout.LayoutParams
+        val stGravity=if(optical) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
+        val stHeight=dp(if(optical)28 else 21)
+        if(st.gravity!=stGravity || st.height!=stHeight) {
+            st.gravity=stGravity;st.height=stHeight;status.layoutParams=st
+        }
+        // Keep actual gallery/flash touch targets; in Classic SLR they sit in the black band.
+        val last=btnLast.layoutParams as android.widget.FrameLayout.LayoutParams
+        val lastW=dp(if(optical)34 else 42);val lastH=dp(if(optical)24 else 32)
+        val lastMargin=dp(if(optical)2 else 10)
+        if(last.width!=lastW || last.height!=lastH || last.bottomMargin!=lastMargin || last.marginStart!=lastMargin) {
+            last.width=lastW;last.height=lastH;last.bottomMargin=lastMargin;last.marginStart=lastMargin
+            btnLast.layoutParams=last
+        }
+        val flash=btnFlash.layoutParams as android.widget.FrameLayout.LayoutParams
+        val flashW=if(optical)dp(72) else ViewGroup.LayoutParams.WRAP_CONTENT
+        val flashH=dp(if(optical)26 else 36);val flashMargin=dp(if(optical)1 else 10)
+        if(flash.width!=flashW || flash.height!=flashH || flash.bottomMargin!=flashMargin || flash.marginEnd!=flashMargin) {
+            flash.width=flashW;flash.height=flashH;flash.bottomMargin=flashMargin;flash.marginEnd=flashMargin
+            btnFlash.layoutParams=flash
+        }
+        zoomBar.visibility=if(optical) View.GONE else View.VISIBLE
+        refreshFinderInsets()
+    }
+
+    private fun refreshFinderInsets() {
+        val density=resources.displayMetrics.density
+        status.finderLeftInset=if(btnLast.visibility==View.VISIBLE) 40f*density else 0f
+        status.finderRightInset=if(btnFlash.visibility==View.VISIBLE) 78f*density else 0f
+        status.invalidate()
     }
 
     /** Turned sideways, the Fn menu has the viewfinder's height to fit in, not its width. */
@@ -1624,7 +1668,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             clearFilmPreview()
             if (captureHold && resumed && s.film.software != 0) holdFilmPreview(s.filmLook)
         }
+        if(s.shutter!=shot.shutter || s.aperture!=shot.aperture || s.iso!=shot.iso || s.ev!=shot.ev || s.pasm!=shot.pasm)
+            status.markExposureChange()
         shot = s
+        overlay.centerMeteringGuide=prefs.finderMeterCircle && s.metering=="center"
         if (persist && recipeDialog == null) {
             val saved=if(activeRoll!=null) s.copy(raw=prefs.raw,drive=prefs.loadShot().drive) else s
             prefs.saveShot(saved)
@@ -1885,6 +1932,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 else -> null
             }
         }
+        status.setFinderReadouts(rowShutter.value,rowAperture.value)
         refreshWheel()
         meter.interactive = p.userEv
         refreshMeter()
@@ -1907,23 +1955,27 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun refreshMeter() {
         val c = caps
+        fun publish(title:String,value:Float?,estimated:Boolean) {
+            meter.set(title,value,estimated)
+            status.setFinderExposure(value,estimated,shot.pasm==Pasm.MANUAL)
+        }
         if (shot.pasm != Pasm.MANUAL) {
             val ev = if (shot.pasm.userEv) shot.ev * (c?.evStep ?: DEFAULT_EV_STEP) else 0f
-            meter.set(compTitle, ev, false)
+            publish(compTitle, ev, false)
             return
         }
         val bv = live?.liveBv
         if (live?.tooDark == true) {
             // Below what the ISP can meter: pin the needle at the dark end
-            meter.set(meterTitle, UNDER_RANGE_EV, false)
+            publish(meterTitle, UNDER_RANGE_EV, false)
         } else if (bv != null && c != null) {
             // APEX: correct when Av + Tv = Bv + Sv; positive means more light than needed
             val iso = shot.iso.removePrefix("ISO").toDoubleOrNull() ?: 100.0
             val set = Apex.av(shot.aperture / 10.0) + Apex.tv(Apex.parseShutter(shot.shutter))
-            meter.set(meterTitle, (bv + Apex.sv(iso) - set).toFloat(), false)
+            publish(meterTitle, (bv + Apex.sv(iso) - set).toFloat(), false)
         } else {
             // TODO(HAL §6.3): until the ISP's live metering is exposed, estimate from the preview
-            meter.set(meterTitle, previewEv.takeIf { !it.isNaN() }, true)
+            publish(meterTitle, previewEv.takeIf { !it.isNaN() }, true)
         }
     }
 
@@ -1938,6 +1990,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             else -> null
         }
         btnFlash.visibility = if (flashUp == true && label != null) View.VISIBLE else View.GONE
+        refreshFinderInsets()
         if (label == null) return
         btnFlash.text = label
         btnFlash.contentDescription = getString(R.string.flash_button, label)
@@ -1948,7 +2001,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun refreshZoom() {
         val c = caps ?: return
         val z = zoom.coerceIn(0, c.zoomRatios.lastIndex)
-        zoomBar.set(z, c.maxZoom, c.focal35mm(z), c.zoomRatios[z])
+        status.setFinderZoom(z,c.maxZoom,c.focal35mm(z))
+        if(!status.optical) zoomBar.set(z, c.maxZoom, c.focal35mm(z), c.zoomRatios[z])
     }
 
     private fun refreshBanner() {
@@ -1973,6 +2027,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val optical=prefs.hudStyle=="classic"
         overlay.opticalFinder = optical
         status.optical = optical
+        status.finderColor=when(prefs.finderColor) {
+            "amber" -> 0xFFEFC078.toInt()
+            "red" -> 0xFFEF7464.toInt()
+            else -> 0xFFB9D99A.toInt()
+        }
+        overlay.centerMeteringGuide=prefs.finderMeterCircle && shot.metering=="center"
+        layoutHud()
+        refreshZoom()
         overlay.grid = if(minimal) "off" else prefs.grid
         overlay.levelEnabled = !minimal && prefs.level
         overlay.invalidate()
@@ -2121,11 +2183,17 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             else -> "Film already advanced"
         }
         activeRoll?.let {
+            status.rollCount="%02d/36".format(it.count)
+            status.rollStatus=when { it.pending -> "RECOVER"; it.count>=36 -> "END"; it.needsAdvance -> "ADVANCE"; else -> "" }
+            status.invalidate()
             filmButton.rollLabel=if(it.needsAdvance) "ADVANCE %02d/36".format(it.count) else if(it.pending) "RECOVER ROLL" else "ROLL %02d/36".format(it.count)
             return
         }
         val capacity=prefs.rollLength
         val count=prefs.rollCount
+        status.rollCount=if(capacity>0) "%02d/%d".format(count,capacity) else ""
+        status.rollStatus=if(capacity>0 && count>=capacity) "END" else ""
+        status.invalidate()
         filmButton.rollLabel=when {
             capacity==0 -> ""
             count>=capacity -> getString(R.string.roll_end,count,capacity)
@@ -2181,6 +2249,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 if (lastShot != uri || activeRoll!=null) return@post
                 btnLast.setImageBitmap(bmp)
                 btnLast.visibility = if (bmp != null) View.VISIBLE else View.GONE
+                refreshFinderInsets()
             }
         }
     }
@@ -2221,6 +2290,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         lastShot = null
         btnLast.setImageDrawable(null)
         btnLast.visibility = View.GONE
+        refreshFinderInsets()
     }
 
     private fun openLastShot() {

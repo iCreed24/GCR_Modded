@@ -150,4 +150,5 @@
     <string name="toast_film_busy">Salvataggio del JPEG precedente in corso</string>
     <string name="film_developing">Sviluppo foto…</string>
     <string name="toast_film_not_ready">Pellicola non pronta; premere di nuovo lo scatto</string>
+    <string name="toast_film_preview_lost">Anteprima pellicola interrotta; elaborazione JPEG ancora attiva</string>
 </resources>

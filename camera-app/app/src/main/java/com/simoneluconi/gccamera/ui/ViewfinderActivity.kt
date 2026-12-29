@@ -98,7 +98,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var filmSavingLabel: TextView
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
-    private val expireFilmPreview = Runnable { filmPreview.visibility = View.GONE }
+    private var filmBitmapStyle = 0
+    // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
+    private val expireFilmPreview = Runnable {
+        if (resumed && !captureHold && filmPreview.visibility == View.VISIBLE) {
+            clearFilmPreview()
+            Toast.makeText(this, R.string.toast_film_preview_lost, Toast.LENGTH_SHORT).show()
+        }
+    }
     private lateinit var overlay: ViewfinderOverlayView
     private lateinit var hud: View
     private lateinit var status: StatusBarView
@@ -447,6 +454,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun modeLabel(p: Pasm) = if (p == Pasm.AUTO) getString(R.string.mode_auto) else p.label
 
     override fun onCameraError(message: String) {
+        clearFilmPreview()
         cameraError = message
         refreshBanner()
         // One automatic retry per visit (a camera service restart, a preview that did not come back)
@@ -470,8 +478,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
-    override fun onCaptureStart() {
-        clearFilmPreview()
+    override fun onCaptureStart(film: FilmSimulation) {
+        if (film.software != 0 && resumed) holdFilmPreview(film.software)
+        else clearFilmPreview()
         captureOrientation = orientation.exifOrientation
         // Now, while surely in front: after a long exposure and Home the service could not start
         if (!captureHold) {
@@ -486,6 +495,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         captureHold = false
         SaveService.end()
         refreshFilmSaving()
+        // Keep the graded frame through the HAL's preview restart. The first new
+        // filtered frame replaces it; the wider watchdog only reveals the native
+        // feed if recovery really stalls (and warns the user).
+        if (resumed && shot.film.software != 0 && filmPreview.visibility == View.VISIBLE) {
+            main.removeCallbacks(expireFilmPreview)
+            main.postDelayed(expireFilmPreview, 3500L)
+        } else clearFilmPreview()
     }
 
     override fun onRawSkipped() {
@@ -540,12 +556,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onFilmPreview(style: Int, pixels: IntArray?) {
         if (!resumed || shot.film.software != style || captureHold) return
-        if (pixels == null) { clearFilmPreview(); return }
+        if (pixels == null) return // a transient failure must not reveal the ungraded feed
         val w = CameraController.PREVIEW_W / 2
         val h = CameraController.PREVIEW_H / 2
         if (pixels.size != w * h) return
         val bitmap = filmBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmBitmap = it }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        filmBitmapStyle = style
         if (filmPreview.drawable == null) filmPreview.setImageBitmap(bitmap)
         else filmPreview.invalidate()
         filmPreview.visibility = View.VISIBLE
@@ -571,6 +588,16 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             filmSaveShown = busy
             controller.setFilmSaving(busy)
         }
+    }
+
+    private fun holdFilmPreview(style: Int) {
+        main.removeCallbacks(expireFilmPreview)
+        // If we have no current graded frame, mask with black instead of showing
+        // another recipe's pixels or the ungraded surface during shutter recovery.
+        if (filmPreview.visibility != View.VISIBLE || filmBitmapStyle != style) {
+            filmPreview.setImageDrawable(null)
+        }
+        filmPreview.visibility = View.VISIBLE
     }
 
     private fun clearFilmPreview() {
@@ -909,7 +936,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun setShot(s: ShotSettings) {
         if (s == shot) return
         val filmChanged = s.film != shot.film
-        if (filmChanged) clearFilmPreview()
+        if (filmChanged) {
+            clearFilmPreview()
+            if (captureHold && resumed && s.film.software != 0) holdFilmPreview(s.film.software)
+        }
         shot = s
         prefs.saveShot(s)
         controller.setSettings(s)

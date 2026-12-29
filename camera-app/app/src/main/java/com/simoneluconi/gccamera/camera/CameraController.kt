@@ -34,7 +34,7 @@ class CameraController(private val listener: Listener) {
         fun onCameraError(message: String)
         fun onFocusDone(success: Boolean)
         /** takePicture is about to run: the first frame (the RAW one, if asked for) is exposed now. */
-        fun onCaptureStart()
+        fun onCaptureStart(film: FilmSimulation)
         /** Sent once the first frame is exposed; a RAW shot's JPEG frame is exposed after it. */
         fun onShutter()
         /** [raw] is the HAL's raw frame when RAW was asked for and delivered. */
@@ -591,7 +591,8 @@ class CameraController(private val listener: Listener) {
         // A bracket never delivers a RAW frame: no 20 MB buffer for it
         val rawWanted = settings.raw && caps?.rawLayout != null && frameCount == 1
         val wantRaw = rawWanted && queueRawBuffer(cam)
-        main.post(listener::onCaptureStart)
+        val shutterFilm = captureFilm?.profile ?: settings.film
+        main.post { listener.onCaptureStart(shutterFilm) }
         if (rawWanted && !wantRaw) main.post(listener::onRawSkipped)
         try {
             cam.takePicture(shutterCallback, if (wantRaw) rawCallback else null, jpegCallback)

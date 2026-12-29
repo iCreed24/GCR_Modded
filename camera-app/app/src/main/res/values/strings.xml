@@ -181,4 +181,5 @@
     <string name="toast_film_busy">Previous film JPEG is still saving</string>
     <string name="film_developing">Developing photo…</string>
     <string name="toast_film_not_ready">Film not ready; press shutter again</string>
+    <string name="toast_film_preview_lost">Film preview interrupted; JPEG processing remains enabled</string>
 </resources>

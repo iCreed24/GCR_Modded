@@ -105,3 +105,20 @@ render time, JPEG-render time, write/publish time, file size and whether
 the photo was published. Divide frames by windowMs and multiply by 1000
 to estimate preview FPS. Compare the same scene and settings across versions.
 The prior user-reported v1.1 mean is 6.5 s for JPEG rendering only.
+
+## v1.2.1 preview continuity hotfix
+
+The device measured Classic B&W render 2.95–3.66 seconds (3.37 seconds mean,
+versus 6.24 seconds mean for four v1.1 shots); preview delivered up to
+13.8 FPS. A new report identified a brief ungraded color flash at shutter
+time. The software overlay was explicitly hidden at capture start. Keep
+the last graded frame (or a black mask if none is available) until the
+camera restarts preview and delivers the next graded frame. Cancel the
+normal stale-frame timer during capture and use a 3.5 s restart watchdog
+after it ends, which warns on genuine preview loss. Hardware profiles stay
+on the native viewfinder. The JPEG algorithm and frame cadence are unchanged.
+
+Expected versionName is now `0.1.0-films-v1.2.1`; version code 3.
+Test Classic B&W through repeated shutter releases, including slow exposures,
+then switch to Standard and verify the native preview returns. Also test
+zoom and focus after capture. Android build/device verification pending.

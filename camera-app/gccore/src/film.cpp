@@ -67,15 +67,19 @@ void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b) {
 template<int Step, int Style, int Base=0, bool Grain=false> static void previewFast(const uint8_t* nv21, int w, int h, uint32_t* output, const detail::RecipeTransform* recipe) {
     const size_t pixels = static_cast<size_t>(w)*h;
     for (int y = 0; y < h; y += Step) {
+        const auto* yRow = nv21 + static_cast<size_t>(y)*w;
+        const auto* uvRow = nv21 + pixels + static_cast<size_t>(y/2)*w;
         for (int x = 0; x < w; x += Step) {
-            const size_t uv = pixels + static_cast<size_t>(y/2)*w + (x & ~1);
-            // Android NV21, BT.601 limited-range assumption; validate against device JPEG.
-            const int c = std::max(0, static_cast<int>(nv21[static_cast<size_t>(y)*w+x])-16);
-            const int v = static_cast<int>(nv21[uv])-128;
-            const int u = static_cast<int>(nv21[uv+1])-128;
-            uint8_t r = clip((298*c+409*v+128)/256);
-            uint8_t g = clip((298*c-100*u-208*v+128)/256);
-            uint8_t b = clip((298*c+516*u+128)/256);
+            const int uv = x & ~1;
+            // Android NV21, BT.601 limited range. Clamp negative numerators
+            // before shifting: the old signed division followed by clip
+            // returned zero for those too, so RGB rounding is unchanged.
+            const int l = 298*std::max(0, static_cast<int>(yRow[x])-16)+128;
+            const int v = static_cast<int>(uvRow[uv])-128;
+            const int u = static_cast<int>(uvRow[uv+1])-128;
+            uint8_t r = static_cast<uint8_t>(std::min(255,std::max(0,l+409*v)>>8));
+            uint8_t g = static_cast<uint8_t>(std::min(255,std::max(0,l-100*u-208*v)>>8));
+            uint8_t b = static_cast<uint8_t>(std::min(255,std::max(0,l+516*u)>>8));
             if constexpr (Style == 5) recipe->pixel<Base,Grain,true>(r,g,b,x/Step,y/Step);
             else filmPixelFast<Style>(r, g, b);
             *output++ = 0xff000000u | (static_cast<uint32_t>(r)<<16) | (static_cast<uint32_t>(g)<<8) | b;

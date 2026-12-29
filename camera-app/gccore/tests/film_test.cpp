@@ -164,9 +164,38 @@ static void checkStockLuts(const char* path) {
     a.base=LUT_LAST+1; assert(!validRecipe(a));
     data[0]^=1; assert(!installFilmLuts(data.data(),data.size()));
 }
+// Exercise full NV21 row/stride indexing and the original signed-division
+// conversion, independently of the optimized preview implementation.
+static void checkPreviewParity(int lastBase) {
+    constexpr int w=96,h=72;
+    std::vector<uint8_t> nv(w*h*3/2);
+    uint32_t rng=17;
+    for(auto& v:nv) { rng=rng*1664525u+1013904223u; v=rng>>24; }
+    // Explicit extreme luma/chroma values, in addition to random samples.
+    for(int i=0;i<256;++i) nv[i]=static_cast<uint8_t>(i);
+    for(int i=0;i<256;++i) nv[w*h+i]=static_cast<uint8_t>(255-i);
+    for(int step:{2,3}) for(int base=0;base<=lastBase;++base) {
+        FilmRecipe recipe{base,2,-1,1,-1,1,-2,4};
+        std::vector<uint32_t> out(w*h/(step*step));
+        assert(filmPreview(nv.data(),nv.size(),w,h,5,out.data(),out.size(),&recipe,step));
+        size_t i=0;
+        for(int y=0;y<h;y+=step) for(int x=0;x<w;x+=step) {
+            const int uv=w*h+(y/2)*w+(x&~1);
+            const int c=std::max(0,int(nv[y*w+x])-16);
+            const int v=int(nv[uv])-128,u=int(nv[uv+1])-128;
+            uint8_t r=detail::clip((298*c+409*v+128)/256);
+            uint8_t g=detail::clip((298*c-100*u-208*v+128)/256);
+            uint8_t b=detail::clip((298*c+516*u+128)/256);
+            referenceRecipe(recipe,r,g,b,x/step,y/step);
+            assert(out[i++]==(0xff000000u|(uint32_t(r)<<16)|(uint32_t(g)<<8)|b));
+        }
+    }
+}
+
 int main(int argc,char** argv) {
     checkLutInterpolation();
     if(argc>1) checkStockLuts(argv[1]);
+    checkPreviewParity(argc>1 ? detail::LUT_LAST : 4);
     checkRecipeParity();
     assert(!validFilm(0) && validFilm(5) && !validFilm(6));
     for (int i=1; i<=4; ++i) {

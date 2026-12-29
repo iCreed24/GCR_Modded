@@ -96,6 +96,7 @@ class CameraController(private val listener: Listener) {
     fun setFilmSaving(saving: Boolean) = handler.post {
         if (filmSaving != saving) {
             resetPreviewMetrics()
+            previewQuality.clearTraining()
             filmSaving = saving
             reconcileFrameMode()
         }
@@ -104,6 +105,7 @@ class CameraController(private val listener: Listener) {
     fun setPreviewDoubleBuffer(enabled: Boolean) = handler.post {
         if (previewDoubleEnabled != enabled) {
             previewDoubleEnabled = enabled
+            previewQuality.reset()
             resetPreviewMetrics()
             reconcileFrameMode()
         }
@@ -982,7 +984,10 @@ class CameraController(private val listener: Listener) {
                         previewMetrics.polled(SystemClock.uptimeMillis()-pollStart)
                 }
             }
-            handler.postDelayed(this, POLL_MS)
+            // Idle double-buffer LUT mode can leave the camera thread free longer.
+            // Keep the previous cadence in single-buffer, save and non-idle modes.
+            handler.postDelayed(this, if (state == State.IDLE && previewTarget() == 2)
+                FILM_POLL_MS else POLL_MS)
         }
     }
 
@@ -1169,7 +1174,7 @@ class CameraController(private val listener: Listener) {
                 }
                 previewMetrics.rendered(renderMs,pixels!=null)
                 if (pixels != null && previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis())) {
-                    Log.i("GcFilm", "previewQuality=adaptive base=${look.recipe?.base} step=${previewQuality.step(lut, false)} lastRenderMs=$renderMs")
+                    Log.i("GcFilm", "previewQuality=adaptive policy=window16 base=${look.recipe?.base} step=${previewQuality.step(lut, false)} lastRenderMs=$renderMs")
                     resetPreviewMetrics()
                 }
             } else previewMetrics.skipped()
@@ -1335,6 +1340,7 @@ class CameraController(private val listener: Listener) {
         const val PREVIEW_H = 720
         const val HIST_BINS = 64
         private const val POLL_MS = 500L
+        private const val FILM_POLL_MS = 750L
         private const val FRAME_MS = 250L
         private const val DOUBLE_PREVIEW_TIMEOUT_MS = 1500L
         private const val ZOOM_SLOW_MS = 220L

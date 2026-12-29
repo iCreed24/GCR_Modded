@@ -4,30 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FilmPreviewQualityTest {
-    @Test fun sustainedSlowLutAndHystereticRecovery() {
-        val q=FilmPreviewQuality()
-        assertEquals(2,q.step(true,false))
-        assertFalse(q.observe(true,false,65,100))
-        assertFalse(q.observe(true,false,65,200))
-        assertTrue(q.observe(true,false,65,300))
-        assertEquals(3,q.step(true,false))
-        repeat(20) { assertFalse(q.observe(true,false,16,400L+it*100)) }
-        assertEquals(3,q.step(true,false))
-        assertTrue(q.observe(true,false,16,3300))
-        assertEquals(2,q.step(true,false))
+    private fun window(q: FilmPreviewQuality, ms: Long, start: Long): Boolean {
+        var changed = false
+        repeat(16) { if (q.observe(true, false, ms, start + it * 60L)) changed = true }
+        return changed
     }
-    @Test fun savesAndOriginalsDoNotTrainTheController() {
-        val q=FilmPreviewQuality()
-        repeat(8) {
-            assertFalse(q.observe(true,true,80,100L*it))
-            assertEquals(3,q.step(true,true))
-            assertFalse(q.observe(false,false,100,100L*it))
+
+    @Test fun spikesDoNotReduceResolution() {
+        val q = FilmPreviewQuality()
+        repeat(64) {
+            assertFalse(q.observe(true, false, if (it % 16 in 0..2) 95L else 24L, it * 60L))
         }
-        assertEquals(2,q.step(true,false))
-        repeat(3) { q.observe(true,false,60,1000L+it) }
-        assertEquals(3,q.step(true,false))
-        assertEquals(2,q.step(false,false))
+        assertEquals(2, q.step(true, false))
+    }
+
+    @Test fun sustainedLoadAndHystereticRecovery() {
+        val q = FilmPreviewQuality()
+        assertFalse(window(q, 50, 0))
+        assertTrue(window(q, 50, 1000))
+        assertEquals(3, q.step(true, false))
+        repeat(4) { assertFalse(window(q, 22, 2000L + it * 1000)) }
+        assertEquals(3, q.step(true, false))
+        assertTrue(window(q, 22, 8000))
+        assertEquals(2, q.step(true, false))
+        assertFalse(window(q, 50, 9000))
+        assertTrue(window(q, 50, 10000))
+    }
+
+    @Test fun severeLoadReducesAfterOneWindow() {
+        val q = FilmPreviewQuality()
+        assertTrue(window(q, 80, 0))
+        assertEquals(3, q.step(true, false))
+    }
+
+    @Test fun savesAndModeChangesDoNotTrainController() {
+        val q = FilmPreviewQuality()
+        assertFalse(window(q, 50, 0))
+        repeat(32) {
+            assertFalse(q.observe(true, true, 80, it * 60L))
+            assertEquals(3, q.step(true, true))
+            assertFalse(q.observe(false, false, 80, it * 60L))
+        }
+        assertFalse(window(q, 50, 4000))
+        assertTrue(window(q, 50, 5000))
+        assertEquals(2, q.step(false, false))
+        assertFalse(window(q, 22, 6500))
+        q.clearTraining()
+        assertFalse(window(q, 22, 12000))
+        assertTrue(window(q, 22, 13000))
         q.reset()
-        assertEquals(2,q.step(true,false))
+        assertEquals(2, q.step(true, false))
     }
 }

@@ -25,7 +25,8 @@ enum class FilmSimulation(
     MONO_CLASSIC("mono_classic", 0, 0, 0, software = 1),
     MONO_CONTRAST("mono_contrast", 0, 0, 0, software = 2),
     NEGATIVE_PASTEL("negative_pastel", 0, 0, 0, software = 3),
-    CINEMA_SOFT("cinema_soft", 0, 0, 0, software = 4);
+    CINEMA_SOFT("cinema_soft", 0, 0, 0, software = 4),
+    CUSTOM("custom", 0, 0, 0, software = 5);
 
     val levels: Map<String, String>
         get() = mapOf(
@@ -66,14 +67,15 @@ data class FilmCapabilities(
      * Return only advertised keys and exact supported values. Standard resets every supported
      * film control to neutral. Explicit user WB wins over recipe Kelvin; Auto uses the recipe.
      */
-    fun resolve(film: FilmSimulation, userWhiteBalance: String): FilmSelection {
+    fun resolve(film: FilmSimulation, userWhiteBalance: String, recipe: FilmRecipe = FilmRecipe()): FilmSelection {
         val chosen = film.takeIf(::supports) ?: FilmSimulation.STANDARD
         val controls = chosen.levels.filter { (key, value) -> value in levels[key].orEmpty() }
-        val kelvin = if (userWhiteBalance == "auto") chosen.kelvin else
+        val recipeKelvin = if (chosen == FilmSimulation.CUSTOM) recipe.kelvin.takeIf(::supportsKelvin) else chosen.kelvin
+        val kelvin = if (userWhiteBalance == "auto") recipeKelvin else
             if (userWhiteBalance == "kelvin" && supportsKelvin(5500)) 5500 else null
         val wb = if (kelvin != null) "kelvin" else if (userWhiteBalance == "kelvin") "auto" else userWhiteBalance
         val effectiveWb = wb.takeIf { it in whiteBalances } ?: "auto".takeIf { it in whiteBalances }
-        return FilmSelection(chosen, controls, effectiveWb, kelvin)
+        return FilmSelection(chosen, controls, effectiveWb, kelvin, recipe.takeIf { chosen == FilmSimulation.CUSTOM })
     }
 }
 
@@ -83,4 +85,7 @@ data class FilmSelection(
     val controls: Map<String, String>,
     val whiteBalance: String?,
     val kelvin: Int?,
-)
+    val recipe: FilmRecipe? = null,
+) {
+    val look get() = FilmLook(profile, recipe)
+}

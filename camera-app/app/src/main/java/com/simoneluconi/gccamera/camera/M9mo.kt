@@ -172,6 +172,7 @@ data class ShotSettings(
     val focus: String = Camera.Parameters.FOCUS_MODE_AUTO,
     val whiteBalance: String = Camera.Parameters.WHITE_BALANCE_AUTO,
     val film: FilmSimulation = FilmSimulation.STANDARD,
+    val recipe: FilmRecipe = FilmRecipe(),
     val metering: String = "center",
     val ois: Boolean = true,
     val aspect: String = "4:3",
@@ -188,7 +189,9 @@ data class ShotSettings(
     val afArea: String = "center",
     /** Let the ISP light the AF assist lamp when it focuses in low light (a setting, not a shot choice). */
     val afLamp: Boolean = true,
-)
+) {
+    val filmLook get() = FilmLook(film, recipe.takeIf { film == FilmSimulation.CUSTOM })
+}
 
 /** What the ISP used for the last shot (the exif-* parameters). */
 data class ShotInfo(

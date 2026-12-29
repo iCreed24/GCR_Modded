@@ -34,7 +34,7 @@ class CameraController(private val listener: Listener) {
         fun onCameraError(message: String)
         fun onFocusDone(success: Boolean)
         /** takePicture is about to run: the first frame (the RAW one, if asked for) is exposed now. */
-        fun onCaptureStart(film: FilmSimulation)
+        fun onCaptureStart(film: FilmLook)
         /** Sent once the first frame is exposed; a RAW shot's JPEG frame is exposed after it. */
         fun onShutter()
         /** [raw] is the HAL's raw frame when RAW was asked for and delivered. */
@@ -42,7 +42,7 @@ class CameraController(private val listener: Listener) {
         /** The shot produced no picture at all. */
         fun onCaptureFailed()
         /** A requested film change was rejected by Camera1. */
-        fun onFilmApplyFailed(requested: FilmSimulation, previous: FilmSimulation)
+        fun onFilmApplyFailed(requested: FilmLook, previous: FilmLook)
         /** RAW is on, but this shot is JPEG only: no free buffer for the frame. */
         fun onRawSkipped()
         /** The capture that [onCaptureStart] announced is over, delivered or not (after its pictures). */
@@ -51,7 +51,7 @@ class CameraController(private val listener: Listener) {
         fun onStatus(status: LiveStatus)
         /** A new histogram is ready; fetch it with [copyHistogram]. */
         fun onHistogram()
-        fun onFilmPreview(style: Int, pixels: IntArray?)
+        fun onFilmPreview(look: FilmLook, pixels: IntArray?)
         fun onFilmCaptureNotReady()
     }
 
@@ -72,7 +72,7 @@ class CameraController(private val listener: Listener) {
     private var captureJpegQuality = 95
     private var zoom = 0
     private var captureAfterFocus = false
-    private var expectedFilm: FilmSimulation? = null
+    private var expectedFilm: FilmLook? = null
     /** A half press came during a capture: it focuses once the preview is back. */
     private var focusAfterCapture = false
     private var closeAfterCapture = false
@@ -274,6 +274,7 @@ class CameraController(private val listener: Listener) {
     }
 
     fun setSettings(s: ShotSettings) = handler.post {
+        val old = settings
         settings = s
         if (!s.raw) {
             // RAW off: let the idle 20 MB buffers go
@@ -285,6 +286,13 @@ class CameraController(private val listener: Listener) {
         // a RAW shot ran left the ISP in the old mode): they go in when the preview restarts
         if (state == State.CAPTURING) {
             settingsPending = true
+            return@post
+        }
+        // Recipe sliders change software only. Avoid resetting ISP parameters for each step.
+        if (!settingsPending && old.film == FilmSimulation.CUSTOM && s.copy(recipe = old.recipe) == old &&
+            old.recipe.kelvin == s.recipe.kelvin &&
+            appliedFilm?.look == old.filmLook) {
+            appliedFilm = appliedFilm?.copy(recipe = s.recipe)
             return@post
         }
         applySettings(cam)
@@ -299,14 +307,14 @@ class CameraController(private val listener: Listener) {
             val p = cam.parameters
             val film = fill(p, settings, c)
             cam.parameters = p
-            if (appliedFilm?.profile != film.profile) {
+            if (appliedFilm?.look != film.look) {
                 previewMetricStart = 0L; previewMetricFrames = 0; previewMetricRenderMs = 0L
             }
             appliedFilm = film
         } catch (e: RuntimeException) {
             Log.w(TAG, "setParameters rejected", e)
-            val requested = settings.film
-            val previous = appliedFilm?.profile ?: FilmSimulation.STANDARD
+            val requested = settings.filmLook
+            val previous = appliedFilm?.look ?: FilmLook(FilmSimulation.STANDARD)
             if (previous != requested) main.post { listener.onFilmApplyFailed(requested, previous) }
         }
     }
@@ -461,7 +469,7 @@ class CameraController(private val listener: Listener) {
     }
 
     /** Full press. While focusing, the shot waits for the focus result (focus priority). */
-    fun capture(film: FilmSimulation) = handler.post {
+    fun capture(film: FilmLook) = handler.post {
         when (state) {
             State.FOCUSING -> { expectedFilm = film; captureAfterFocus = true }
             State.IDLE -> { expectedFilm = film; doCapture() }
@@ -569,8 +577,8 @@ class CameraController(private val listener: Listener) {
         val cam = camera ?: return
         val wanted = expectedFilm
         expectedFilm = null
-        if (wanted != null && appliedFilm?.profile != wanted) {
-            Log.w(TAG, "capture skipped: film requested=$wanted applied=${appliedFilm?.profile}")
+        if (wanted != null && appliedFilm?.look != wanted) {
+            Log.w(TAG, "capture skipped: film requested=$wanted applied=${appliedFilm?.look}")
             main.post(listener::onFilmCaptureNotReady)
             resumeZoom()
             return
@@ -591,7 +599,7 @@ class CameraController(private val listener: Listener) {
         // A bracket never delivers a RAW frame: no 20 MB buffer for it
         val rawWanted = settings.raw && caps?.rawLayout != null && frameCount == 1
         val wantRaw = rawWanted && queueRawBuffer(cam)
-        val shutterFilm = captureFilm?.profile ?: settings.film
+        val shutterFilm = captureFilm?.look ?: settings.filmLook
         main.post { listener.onCaptureStart(shutterFilm) }
         if (rawWanted && !wantRaw) main.post(listener::onRawSkipped)
         try {
@@ -914,7 +922,8 @@ class CameraController(private val listener: Listener) {
 
     private val frameCallback = Camera.PreviewCallback { data, _ ->
         frameArmed = false
-        val style = appliedFilm?.profile?.software ?: 0
+        val look = appliedFilm?.look ?: FilmLook(FilmSimulation.STANDARD)
+        val style = look.software
         if (data == null || data.size < PREVIEW_W * PREVIEW_H * 3 / 2) {
             handler.postDelayed(rearm, FRAME_MS)
             return@PreviewCallback
@@ -928,7 +937,7 @@ class CameraController(private val listener: Listener) {
             val start = SystemClock.uptimeMillis()
             val pixels = try {
                 val reusable = filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
-                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, it) }
+                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), it) }
             } catch (e: LinkageError) {
                 Log.e(TAG, "film preview unavailable", e)
                 null
@@ -937,7 +946,7 @@ class CameraController(private val listener: Listener) {
                 null
             }
             main.post {
-                try { listener.onFilmPreview(style, pixels) } finally { filmFramePending.set(false) }
+                try { listener.onFilmPreview(look, pixels) } finally { filmFramePending.set(false) }
             }
             if (pixels != null) {
                 if (previewMetricStart == 0L) previewMetricStart = start
@@ -1009,7 +1018,7 @@ class CameraController(private val listener: Listener) {
         p.exposureCompensation = if (s.pasm.userEv) s.ev.coerceIn(c.evMin, c.evMax) else 0
         if (s.flash in c.flashModes) p.flashMode = s.flash
         if (s.focus in c.focusModes) p.focusMode = s.focus
-        val film = c.films.resolve(s.film, s.whiteBalance)
+        val film = c.films.resolve(s.film, s.whiteBalance, s.recipe)
         film.controls.forEach { (key, value) -> p.set(key, value) }
         film.kelvin?.let { p.set("wb-kelvin", it) }
         film.whiteBalance?.let { p.whiteBalance = it }

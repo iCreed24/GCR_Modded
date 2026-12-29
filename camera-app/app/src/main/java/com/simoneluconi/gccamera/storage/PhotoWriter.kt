@@ -138,7 +138,7 @@ class PhotoWriter private constructor(private val context: Context) {
                     val oldPriority = Process.getThreadPriority(Process.myTid())
                     val result = try {
                         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2) }
-                        NativeFilm.jpeg(jpeg, style, meta.capture.jpegQuality.coerceIn(1, 100))
+                        NativeFilm.jpeg(jpeg, style, meta.capture.film?.recipe?.nativeValues(), meta.capture.jpegQuality.coerceIn(1, 100))
                     } catch (e: LinkageError) {
                         Log.e(TAG, "film render unavailable", e); null
                     } catch (e: OutOfMemoryError) {

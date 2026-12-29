@@ -15,7 +15,7 @@ class FilmSimulationTest {
 
     @Test fun stableIdsAndValidRecipes() {
         val presets = FilmSimulation.entries
-        assertEquals(11, presets.size)
+        assertEquals(12, presets.size)
         assertEquals(presets.size, presets.map { it.id }.toSet().size)
         assertEquals(presets.size, presets.map { Triple(it.levels, it.kelvin, it.software) }.toSet().size)
         for (preset in presets) {
@@ -45,7 +45,7 @@ class FilmSimulationTest {
 
     @Test fun oldHalGetsNoUnsupportedParameters() {
         val old = FilmCapabilities(emptyMap(), setOf("auto"), null, null, null)
-        assertEquals(5, old.available.size)
+        assertEquals(6, old.available.size)
         val fallback = old.resolve(FilmSimulation.GOLDEN_MEMORY, "daylight")
         assertEquals(FilmSimulation.STANDARD, fallback.profile)
         assertTrue(fallback.controls.isEmpty())
@@ -55,7 +55,7 @@ class FilmSimulationTest {
 
     @Test fun incompleteHalHidesRecipesAndStillResetsSupportedControls() {
         val partial = full.copy(levels = mapOf("contrast" to allLevels))
-        assertEquals(5, partial.available.size)
+        assertEquals(6, partial.available.size)
         assertEquals(mapOf("contrast" to "0"), partial.resolve(FilmSimulation.DOCUMENTARY, "auto").controls)
         val noKelvin = full.copy(whiteBalances = setOf("auto", "daylight"))
         assertFalse(noKelvin.supports(FilmSimulation.GOLDEN_MEMORY))
@@ -69,7 +69,7 @@ class FilmSimulationTest {
 
     @Test fun softwareProfilesUseNeutralIspAndStableRendererIds() {
         val software = FilmSimulation.entries.filter { it.software != 0 }
-        assertEquals(listOf(1, 2, 3, 4), software.map { it.software })
+        assertEquals(listOf(1, 2, 3, 4, 5), software.map { it.software })
         for (profile in software) {
             val selected = full.resolve(profile, "auto")
             assertEquals(profile, selected.profile)
@@ -85,5 +85,33 @@ class FilmSimulationTest {
         assertEquals(6500, shot.kelvin)
         assertEquals(FilmSimulation.DOCUMENTARY, next.profile)
         assertNull(next.kelvin)
+    }
+
+    @Test fun recipesRoundTripAndRejectMalformedSettings() {
+        val custom = FilmRecipe(4, -4, 3, 2, -2, 1, -3, 4, 6500)
+        assertEquals(custom, FilmRecipe.decode(custom.encode()))
+        for (bad in listOf(null, "", "9,0,0,0,0,0,0,0,0,0", "1,5,0,0,0,0,0,0,0,0",
+            "1,0,5,0,0,0,0,0,0,0", "1,0,0,0,0,0,0,0,-1,0", "1,0,0,0,0,0,0,0,x,0", "1,0,0,0,0,0,0,0,0,1000")) {
+            assertEquals(FilmRecipe(), FilmRecipe.decode(bad))
+        }
+    }
+
+    @Test fun customKelvinIsCapabilityGatedAndManualWbWins() {
+        val recipe = FilmRecipe(kelvin = 6500)
+        assertEquals(6500, full.resolve(FilmSimulation.CUSTOM, "auto", recipe).kelvin)
+        assertNull(full.resolve(FilmSimulation.CUSTOM, "daylight", recipe).kelvin)
+        assertNull(full.resolve(FilmSimulation.CUSTOM, "auto", recipe.copy(kelvin = 6550)).kelvin)
+        assertNull(full.copy(kelvinStep = 0).resolve(FilmSimulation.CUSTOM, "auto", recipe).kelvin)
+    }
+
+    @Test fun customSnapshotIncludesEverySettingAndDoesNotChangePresets() {
+        val first = FilmRecipe(base = 1, contrast = 3, grain = 2)
+        val selection = full.resolve(FilmSimulation.CUSTOM, "daylight", first)
+        val second = full.resolve(FilmSimulation.CUSTOM, "daylight", first.copy(contrast = -3))
+        assertEquals(first, selection.recipe)
+        assertEquals("daylight", selection.whiteBalance)
+        assertTrue(selection.controls.values.all { it == "0" })
+        assertFalse(selection.look == second.look)
+        assertNull(full.resolve(FilmSimulation.MONO_CLASSIC, "auto", first).recipe)
     }
 }

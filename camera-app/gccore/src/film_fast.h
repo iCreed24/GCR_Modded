@@ -1,4 +1,5 @@
 #pragma once
+#include "gccore/film.h"
 #include <algorithm>
 #include <cstdint>
 
@@ -28,4 +29,46 @@ template<int Style> inline void filmPixelFast(uint8_t& r, uint8_t& g, uint8_t& b
         b = clip(10 + (y*20 + blue*80)*91/10000 + shadow*13/255 - high*7/255);
     }
 }
+
+// Custom looks reuse the established base transform, then apply a small fixed-point grade.
+// All parameters are validated before construction; no allocations or floating point per pixel.
+struct RecipeTransform {
+    FilmRecipe recipe;
+    uint8_t tone[256]{};
+    int chroma;
+    bool mono;
+    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), chroma(256 + 64*r.saturation),
+        mono(r.base == 1 || r.base == 2) {
+        for (int v=0; v<256; ++v) {
+            const int lo=255-v;
+            // Independent smooth highlight/shadow lifts and a midpoint contrast pivot.
+            const int shadow = r.shadows*6*lo*lo/(255*255);
+            const int high = r.highlights*6*v*v/(255*255);
+            tone[v] = clip(128 + (v-128)*(256+32*r.contrast)/256 + shadow + high);
+        }
+    }
+    inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
+        switch (recipe.base) {
+            case 1: filmPixelFast<1>(r,g,b); break;
+            case 2: filmPixelFast<2>(r,g,b); break;
+            case 3: filmPixelFast<3>(r,g,b); break;
+            case 4: filmPixelFast<4>(r,g,b); break;
+        }
+        int n=0;
+        if (recipe.grain) {
+            // Stable position-based noise: no temporal flickering or RNG state.
+            uint32_t h=x*0x9e3779b1u ^ y*0x85ebca6bu;
+            h ^= h>>16; h *= 0x7feb352du; h ^= h>>15;
+            n=(static_cast<int>(h&255u)-128)*recipe.grain/32;
+        }
+        if (mono) { r=g=b=clip(tone[r]+n); return; }
+        const int l=luma(r,g,b);
+        const int red=l+(static_cast<int>(r)-l)*chroma/256;
+        const int green=l+(static_cast<int>(g)-l)*chroma/256;
+        const int blue=l+(static_cast<int>(b)-l)*chroma/256;
+        r=clip(tone[clip(red+recipe.warmth*5+recipe.tint*2)]+n);
+        g=clip(tone[clip(green-recipe.tint*4)]+n);
+        b=clip(tone[clip(blue-recipe.warmth*5+recipe.tint*2)]+n);
+    }
+};
 }

@@ -151,4 +151,20 @@
     <string name="film_developing">Sviluppo foto…</string>
     <string name="toast_film_not_ready">Pellicola non pronta; premere di nuovo lo scatto</string>
     <string name="toast_film_preview_lost">Anteprima pellicola interrotta; elaborazione JPEG ancora attiva</string>
+
+    <string name="film_custom">Ricetta personalizzata</string>
+    <string name="recipe_base">Profilo base</string>
+    <string name="recipe_hint">Anteprima in tempo reale. Temperatura e tinta modificano il colore, non il bilanciamento del bianco del sensore. I controlli colore sono disattivati per i profili monocromatici.</string>
+    <string name="recipe_contrast">Contrasto</string>
+    <string name="recipe_saturation">Saturazione</string>
+    <string name="recipe_warmth">Temperatura colore</string>
+    <string name="recipe_tint">Tinta (verde / magenta)</string>
+    <string name="recipe_shadows">Ombre</string>
+    <string name="recipe_highlights">Luci</string>
+    <string name="recipe_grain">Grana</string>
+    <string name="recipe_level">%1$s: %2$s</string>
+    <string name="recipe_apply">Applica</string>
+    <string name="recipe_reset">Ripristina</string>
+    <string name="recipe_wb">Bilanciamento ricetta (solo WB Auto nel menu Q)</string>
+    <string name="recipe_wb_follow">Segui WB fotocamera</string>
 </resources>

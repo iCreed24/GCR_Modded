@@ -50,6 +50,7 @@ import com.simoneluconi.gccamera.camera.CameraController
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FrameInfo
 import com.simoneluconi.gccamera.camera.FilmSimulation
+import com.simoneluconi.gccamera.camera.FilmLook
 import com.simoneluconi.gccamera.camera.LiveStatus
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotInfo
@@ -98,7 +99,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var filmSavingLabel: TextView
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
-    private var filmBitmapStyle = 0
+    private var filmBitmapLook: FilmLook? = null
+    private var recipeDialog: android.app.AlertDialog? = null
     // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
     private val expireFilmPreview = Runnable {
         if (resumed && !captureHold && filmPreview.visibility == View.VISIBLE) {
@@ -345,6 +347,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onPause() {
         resumed = false
+        recipeDialog?.dismiss()
         clearFilmPreview()
         cancelCountdown()
         hideQuickMenu()
@@ -478,8 +481,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
-    override fun onCaptureStart(film: FilmSimulation) {
-        if (film.software != 0 && resumed) holdFilmPreview(film.software)
+    override fun onCaptureStart(film: FilmLook) {
+        if (film.software != 0 && resumed) holdFilmPreview(film)
         else clearFilmPreview()
         captureOrientation = orientation.exifOrientation
         // Now, while surely in front: after a long exposure and Home the service could not start
@@ -525,8 +528,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
-    override fun onFilmApplyFailed(requested: FilmSimulation, previous: FilmSimulation) {
-        if (shot.film == requested) setShot(shot.copy(film = previous))
+    override fun onFilmApplyFailed(requested: FilmLook, previous: FilmLook) {
+        if (shot.filmLook == requested) {
+            recipeDialog?.dismiss()
+            setShot(shot.copy(film = previous.profile, recipe = previous.recipe ?: shot.recipe))
+        }
         Toast.makeText(this, R.string.toast_film_rejected, Toast.LENGTH_SHORT).show()
     }
 
@@ -554,15 +560,15 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         overlay.faceLabel = status.faceCount?.takeIf { shot.afArea == "face" }?.let { getString(R.string.face_count, it) }
     }
 
-    override fun onFilmPreview(style: Int, pixels: IntArray?) {
-        if (!resumed || shot.film.software != style || captureHold) return
+    override fun onFilmPreview(look: FilmLook, pixels: IntArray?) {
+        if (!resumed || shot.filmLook != look || captureHold) return
         if (pixels == null) return // a transient failure must not reveal the ungraded feed
         val w = CameraController.PREVIEW_W / 2
         val h = CameraController.PREVIEW_H / 2
         if (pixels.size != w * h) return
         val bitmap = filmBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmBitmap = it }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-        filmBitmapStyle = style
+        filmBitmapLook = look
         if (filmPreview.drawable == null) filmPreview.setImageBitmap(bitmap)
         else filmPreview.invalidate()
         filmPreview.visibility = View.VISIBLE
@@ -571,9 +577,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun requestCapture() {
+        if (recipeDialog != null) return
         if (writer.filmBusy()) {
             Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
-        } else controller.capture(shot.film)
+        } else controller.capture(shot.filmLook)
     }
 
     override fun onFilmCaptureNotReady() {
@@ -590,11 +597,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
-    private fun holdFilmPreview(style: Int) {
+    private fun holdFilmPreview(look: FilmLook) {
         main.removeCallbacks(expireFilmPreview)
         // If we have no current graded frame, mask with black instead of showing
         // another recipe's pixels or the ungraded surface during shutter recovery.
-        if (filmPreview.visibility != View.VISIBLE || filmBitmapStyle != style) {
+        if (filmPreview.visibility != View.VISIBLE || filmBitmapLook != look) {
             filmPreview.setImageDrawable(null)
         }
         filmPreview.visibility = View.VISIBLE
@@ -611,11 +618,41 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         android.app.AlertDialog.Builder(this)
             .setTitle(R.string.qm_film)
             .setSingleChoiceItems(films.map(::filmLabel).toTypedArray(), selected) { dialog, which ->
-                setShot(shot.copy(film = films[which]))
                 dialog.dismiss()
+                if (films[which] == FilmSimulation.CUSTOM) showRecipeEditor()
+                else setShot(shot.copy(film = films[which]))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun showRecipeEditor() {
+        if (recipeDialog != null || captureHold || writer.filmBusy() || caps == null || !resumed) return
+        cancelCountdown()
+        hideReview()
+        releaseZoom()
+        if (halfPressed) halfRelease()
+        val original = shot
+        var committed = false
+        val bases = listOf(FilmSimulation.STANDARD, FilmSimulation.MONO_CLASSIC,
+            FilmSimulation.MONO_CONTRAST, FilmSimulation.NEGATIVE_PASTEL, FilmSimulation.CINEMA_SOFT)
+        val kelvins = listOf(0) + (3000..10000 step 100).filter { caps?.films?.supportsKelvin(it) == true }
+        val dialog = RecipeEditor.create(this, original.recipe, bases.map(::filmLabel), kelvins,
+            onChange = { recipe -> setShot(shot.copy(film = FilmSimulation.CUSTOM, recipe = recipe), persist = false) },
+            onApply = { recipe ->
+                committed = true
+                setShot(shot.copy(film = FilmSimulation.CUSTOM, recipe = recipe))
+                prefs.saveShot(shot) // last slider change may already be active
+            },
+        )
+        recipeDialog = dialog
+        dialog.setOnDismissListener {
+            recipeDialog = null
+            if (!committed) setShot(shot.copy(film = original.film, recipe = original.recipe), persist = false)
+        }
+        setShot(shot.copy(film = FilmSimulation.CUSTOM), persist = false)
+        dialog.show()
+        RecipeEditor.position(dialog, this)
     }
 
     override fun onHistogram() {
@@ -933,15 +970,15 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     // --- Settings changes ---
 
-    private fun setShot(s: ShotSettings) {
+    private fun setShot(s: ShotSettings, persist: Boolean = true) {
         if (s == shot) return
         val filmChanged = s.film != shot.film
         if (filmChanged) {
             clearFilmPreview()
-            if (captureHold && resumed && s.film.software != 0) holdFilmPreview(s.film.software)
+            if (captureHold && resumed && s.film.software != 0) holdFilmPreview(s.filmLook)
         }
         shot = s
-        prefs.saveShot(s)
+        if (persist && recipeDialog == null) prefs.saveShot(s)
         controller.setSettings(s)
         if (filmChanged) controller.setFramesEnabled(framesWanted())
         overlay.aspect = s.aspect
@@ -1032,7 +1069,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             add("metering", R.string.qm_metering, c.meteringModes.map { it to label(METERING_LABELS, it) }, shot.metering, R.string.qm_section_exposure)
         }
         if (c.whiteBalances.isNotEmpty()) {
-            val recipeKelvin = shot.film.kelvin
+            val recipeKelvin = if (shot.film == FilmSimulation.CUSTOM) shot.recipe.kelvin.takeIf(c.films::supportsKelvin) else shot.film.kelvin
             val options = c.whiteBalances.filter { it != "kelvin" || c.films.supportsKelvin(5500) }.map { wb ->
                 val name = if (wb == "auto" && recipeKelvin != null) getString(R.string.wb_film, recipeKelvin)
                     else if (wb == "kelvin") getString(R.string.wb_fixed_kelvin, 5500)
@@ -1098,6 +1135,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun onQuickChange(key: String, value: String) {
+        if (key == "film" && value == FilmSimulation.CUSTOM.id) {
+            hideQuickMenu()
+            showRecipeEditor()
+            return
+        }
         val wasBracket = shot.drive == "aeb" || shot.drive == "hdr"
         setShot(
             when (key) {
@@ -1137,6 +1179,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         FilmSimulation.MONO_CONTRAST -> R.string.film_mono_contrast
         FilmSimulation.NEGATIVE_PASTEL -> R.string.film_negative_pastel
         FilmSimulation.CINEMA_SOFT -> R.string.film_cinema_soft
+        FilmSimulation.CUSTOM -> R.string.film_custom
     })
 
     // --- Readouts ---

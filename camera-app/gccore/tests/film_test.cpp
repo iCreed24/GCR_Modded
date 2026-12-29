@@ -10,7 +10,7 @@
 using namespace gccore;
 
 int main() {
-    assert(!validFilm(0) && !validFilm(5));
+    assert(!validFilm(0) && validFilm(5) && !validFilm(6));
     for (int i=1; i<=4; ++i) {
         assert(validFilm(i));
         for (int x=0; x<256; ++x) {
@@ -28,6 +28,39 @@ int main() {
     assert(!filmPreview(nv21,5,2,2,1,&pixel,1));
     assert(!filmPreview(nv21,6,3,2,1,&pixel,1));
     assert(!filmPreview(nv21,6,2,2,1,&pixel,0));
+    FilmRecipe recipe;
+    uint32_t neutral=0, edited=0;
+    assert(validRecipe(recipe));
+    assert(!filmPreview(nv21,6,2,2,5,&neutral,1)); // must provide settings
+    assert(filmPreview(nv21,6,2,2,5,&neutral,1,&recipe));
+    assert(neutral==0xff828282u);
+    recipe.warmth=4;
+    assert(filmPreview(nv21,6,2,2,5,&edited,1,&recipe));
+    assert(((edited>>16)&255) > (edited&255));
+    recipe={}; recipe.base=1;
+    assert(filmPreview(nv21,6,2,2,5,&edited,1,&recipe) && edited==pixel);
+    recipe.grain=4;
+    assert(filmPreview(nv21,6,2,2,5,&edited,1,&recipe));
+    uint32_t again=0;
+    assert(filmPreview(nv21,6,2,2,5,&again,1,&recipe) && again==edited);
+    assert(edited!=pixel && ((edited>>16)&255)==(edited&255));
+    recipe.grain=5;
+    assert(!validRecipe(recipe));
+    assert(!filmPreview(nv21,6,2,2,5,&edited,1,&recipe));
+    // Neutral custom (base 0) preserves all RGB channels, not just gray.
+    uint8_t chromatic[6]={128,128,128,128,140,105};
+    recipe={};
+    assert(filmPreview(chromatic,6,2,2,5,&neutral,1,&recipe));
+    recipe.saturation=-4;
+    assert(filmPreview(chromatic,6,2,2,5,&edited,1,&recipe));
+    assert(neutral!=edited && ((edited>>16)&255)==(edited&255));
+    recipe={}; recipe.shadows=4; recipe.highlights=-4;
+    uint8_t dark[6]={32,32,32,32,128,128}, bright[6]={220,220,220,220,128,128};
+    FilmRecipe flat;
+    assert(filmPreview(dark,6,2,2,5,&neutral,1,&flat));
+    assert(filmPreview(dark,6,2,2,5,&edited,1,&recipe) && (edited&255)>(neutral&255));
+    assert(filmPreview(bright,6,2,2,5,&neutral,1,&flat));
+    assert(filmPreview(bright,6,2,2,5,&edited,1,&recipe) && (edited&255)<(neutral&255));
 #ifdef TEST_JPEG
     // Full-resolution noisy gradient, forcing compressed destination growth.
     jpeg_compress_struct c{}; jpeg_error_mgr ce{}; c.err=jpeg_std_error(&ce);
@@ -61,6 +94,21 @@ int main() {
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    recipe={}; recipe.base=2; recipe.contrast=-2; recipe.grain=3;
+    assert(filmJpeg(input,size,5,95,&out,&len,&recipe));
+    d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+    jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components==1 && d.image_width==4608 && d.image_height==3456);
+    jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    recipe={}; recipe.warmth=3; recipe.saturation=-1; recipe.shadows=2;
+    assert(filmJpeg(input,size,5,95,&out,&len,&recipe));
+    d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+    jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
+    jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    recipe.contrast=5;
+    assert(!filmJpeg(input,size,5,95,&out,&len,&recipe));
+    assert(!filmJpeg(input,size,5,95,&out,&len));
     assert(!filmJpeg(input,size/2,1,95,&out,&len));
     assert(out==nullptr && len==0);
     free(input);

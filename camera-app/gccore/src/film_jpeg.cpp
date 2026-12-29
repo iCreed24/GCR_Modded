@@ -55,10 +55,12 @@ struct Job {
     }
 };
 }
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize) {
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe) {
     if (!out || !outSize) return false;
     *out = nullptr; *outSize = 0;
-    if (!input || !size || !validFilm(style) || quality < 1 || quality > 100) return false;
+    if (!input || !size || !validFilm(style) || quality < 1 || quality > 100 ||
+        (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
+    const detail::RecipeTransform transform(style==5 ? *recipe : FilmRecipe{});
     Job* const j = new (std::nothrow) Job;
     if (!j) return false;
     j->dec.err = jpeg_std_error(&j->de); j->de.error_exit = Job::fail; j->de.emit_message = Job::warning; j->dec.client_data = j;
@@ -79,7 +81,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     j->enc.dest = &j->dest;
     j->enc.image_width = j->dec.output_width;
     j->enc.image_height = j->dec.output_height;
-    const bool mono = style <= 2;
+    const bool mono = style <= 2 || (style==5 && transform.mono);
     // The RGB-to-monochrome weighting is unchanged. Encode only one channel for B&W:
     // libjpeg no longer computes/stores two near-zero chroma planes.
     j->enc.input_components = mono ? 1 : 3;
@@ -107,9 +109,17 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         } else if (style == 3) {
             for (JDIMENSION x=0; x<width; ++x)
                 detail::filmPixelFast<3>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
-        } else {
+        } else if (style == 4) {
             for (JDIMENSION x=0; x<width; ++x)
                 detail::filmPixelFast<4>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
+        } else {
+            const auto y=j->dec.output_scanline-1;
+            for (JDIMENSION x=0; x<width; ++x) {
+                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                transform.pixel(r,g,b,x,y);
+                if (mono) rgb[x]=r;
+                else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
+            }
         }
         if (jpeg_write_scanlines(&j->enc, row, 1) != 1) { delete j; return false; }
     }

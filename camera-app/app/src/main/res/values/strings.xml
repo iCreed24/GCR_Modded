@@ -182,4 +182,20 @@
     <string name="film_developing">Developing photo…</string>
     <string name="toast_film_not_ready">Film not ready; press shutter again</string>
     <string name="toast_film_preview_lost">Film preview interrupted; JPEG processing remains enabled</string>
+
+    <string name="film_custom">Custom recipe</string>
+    <string name="recipe_base">Base look</string>
+    <string name="recipe_hint">Preview updates live. Warmth and tint are color grades, not sensor white balance. Color controls are disabled for monochrome bases.</string>
+    <string name="recipe_contrast">Contrast</string>
+    <string name="recipe_saturation">Saturation</string>
+    <string name="recipe_warmth">Warmth</string>
+    <string name="recipe_tint">Tint (green / magenta)</string>
+    <string name="recipe_shadows">Shadows</string>
+    <string name="recipe_highlights">Highlights</string>
+    <string name="recipe_grain">Grain</string>
+    <string name="recipe_level">%1$s: %2$s</string>
+    <string name="recipe_apply">Apply</string>
+    <string name="recipe_reset">Reset</string>
+    <string name="recipe_wb">Recipe WB (Q-menu Auto only)</string>
+    <string name="recipe_wb_follow">Follow camera WB</string>
 </resources>

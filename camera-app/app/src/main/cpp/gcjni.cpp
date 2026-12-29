@@ -166,8 +166,19 @@ Java_com_simoneluconi_gccamera_raw_NativeDng_write(JNIEnv* env, jclass, jbyteArr
 #include <cstdlib>
 #include <limits>
 
+static bool readFilmRecipe(JNIEnv* env, jint style, jintArray values, gccore::FilmRecipe& recipe) {
+    if (style != 5) return values == nullptr;
+    if (!values || env->GetArrayLength(values) != 8) return false;
+    jint v[8]; env->GetIntArrayRegion(values, 0, 8, v);
+    if (env->ExceptionCheck()) return false;
+    recipe = {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]};
+    return gccore::validRecipe(recipe);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray pixels) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray recipeValues, jintArray pixels) {
+    gccore::FilmRecipe recipe;
+    if (!readFilmRecipe(env, style, recipeValues, recipe)) return JNI_FALSE;
     if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || !gccore::validFilm(style)) return JNI_FALSE;
     const auto size = env->GetArrayLength(input);
     const auto count = env->GetArrayLength(pixels);
@@ -179,21 +190,23 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jb
         env->ReleaseByteArrayElements(input, data, JNI_ABORT);
         return JNI_FALSE;
     }
-    const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, reinterpret_cast<uint32_t*>(out), count);
+    const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, reinterpret_cast<uint32_t*>(out), count, &recipe);
     env->ReleaseIntArrayElements(pixels, out, ok ? 0 : JNI_ABORT);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jint quality) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality) {
+    gccore::FilmRecipe recipe;
+    if (!readFilmRecipe(env, style, recipeValues, recipe)) return nullptr;
     if (!input) return nullptr;
     const auto size = env->GetArrayLength(input);
     jbyte* data = env->GetByteArrayElements(input, nullptr);
     if (!data) return nullptr;
     unsigned char* output = nullptr;
     unsigned long length = 0;
-    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length);
+    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     jbyteArray result = nullptr;
     if (ok && length <= static_cast<unsigned long>(std::numeric_limits<jsize>::max())) {

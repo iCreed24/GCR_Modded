@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FilmSimulation
+import com.simoneluconi.gccamera.camera.FilmRecipe
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotSettings
 
@@ -84,6 +85,7 @@ class Prefs(private val context: Context) {
             focus = sp.getString(S_FOCUS, d.focus)!!,
             whiteBalance = sp.getString(S_WB, d.whiteBalance)!!,
             film = FilmSimulation.of(sp.getString(S_FILM, null)),
+            recipe = FilmRecipe.decode(sp.getString(S_RECIPE, null)),
             metering = sp.getString(S_METERING, d.metering)!!,
             ois = sp.getBoolean(S_OIS, d.ois),
             aspect = sp.getString(S_ASPECT, d.aspect)!!,
@@ -113,6 +115,7 @@ class Prefs(private val context: Context) {
             .putString(S_FOCUS, s.focus)
             .putString(S_WB, s.whiteBalance)
             .putString(S_FILM, s.film.id)
+            .putString(S_RECIPE, s.recipe.encode())
             .putString(S_METERING, s.metering)
             .putBoolean(S_OIS, s.ois)
             .putString(S_ASPECT, s.aspect)
@@ -177,6 +180,7 @@ class Prefs(private val context: Context) {
         private const val S_FOCUS = "s_focus"
         private const val S_WB = "s_wb"
         private const val S_FILM = "s_film"
+        private const val S_RECIPE = "s_film_recipe"
         private const val S_METERING = "s_metering"
         private const val S_OIS = "s_ois"
         private const val S_ASPECT = "s_aspect"

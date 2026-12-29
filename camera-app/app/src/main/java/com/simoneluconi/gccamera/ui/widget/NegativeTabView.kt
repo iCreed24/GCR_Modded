@@ -17,7 +17,8 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         }
     var contentRotation=0f
         set(v) { if(field!=v) { field=v; invalidate() } }
-    private val stock=fillPaint(R.color.surface_variant)
+    private val stock=fillPaint(R.color.film_rail)
+    private val frame=fillPaint(R.color.background)
     private val hole=fillPaint(R.color.background)
     private val edge=strokePaint(R.color.accent,1f)
     private val label=textPaint(9f,R.color.accent,true,Paint.Align.CENTER)
@@ -31,6 +32,7 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
             c.drawRoundRect(left,y-dp(3f),left+dp(4f),y+dp(3f),dp(1f),dp(1f),hole)
             c.drawRoundRect(right,y-dp(3f),right+dp(4f),y+dp(3f),dp(1f),dp(1f),hole)
         }
+        c.drawRoundRect(dp(14f),dp(3f),w-dp(14f),h-dp(3f),dp(2f),dp(2f),frame)
         c.drawRoundRect(dp(14f),dp(3f),w-dp(14f),h-dp(3f),dp(2f),dp(2f),edge)
         c.save()
         c.rotate(contentRotation,w/2,h/2)

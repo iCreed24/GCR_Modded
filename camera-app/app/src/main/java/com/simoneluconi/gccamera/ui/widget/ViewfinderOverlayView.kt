@@ -120,6 +120,8 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
 
     private val line = strokePaint(R.color.overlay_line, 1f)
     private val shadow = strokePaint(R.color.overlay_shadow, 3f)
+    private val gridLine = strokePaint(R.color.overlay_line, .65f).apply { alpha=142 }
+    private val gridShadow = strokePaint(R.color.overlay_shadow,1.6f)
     private val levelOk = strokePaint(R.color.ok, 2f)
     private val levelLine = strokePaint(R.color.overlay_line, 2f)
     private val mask = fillPaint(R.color.overlay_mask)
@@ -189,13 +191,13 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
     }
 
     private fun vLine(c: Canvas, x: Float, t: Float, b: Float) {
-        c.drawLine(x, t, x, b, shadow)
-        c.drawLine(x, t, x, b, line)
+        c.drawLine(x, t, x, b, gridShadow)
+        c.drawLine(x, t, x, b, gridLine)
     }
 
     private fun hLine(c: Canvas, y: Float, l: Float, r: Float) {
-        c.drawLine(l, y, r, y, shadow)
-        c.drawLine(l, y, r, y, line)
+        c.drawLine(l, y, r, y, gridShadow)
+        c.drawLine(l, y, r, y, gridLine)
     }
 
     private fun drawLevel(c: Canvas, w: Float, h: Float) {

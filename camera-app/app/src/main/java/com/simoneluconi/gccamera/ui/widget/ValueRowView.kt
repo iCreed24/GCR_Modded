@@ -33,6 +33,7 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val title=textPaint(10f,R.color.on_surface_muted,true)
     private val titleActive=textPaint(10f,R.color.accent,true)
     private val digits=textPaint(17f,R.color.on_surface,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
+    private val selectedDigits=textPaint(18f,R.color.accent,true,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
     private val digitsAuto=textPaint(16f,R.color.on_surface_muted,false,Paint.Align.RIGHT).apply { typeface=Typeface.MONOSPACE }
     private var downX=0f
     private var lastX=0f
@@ -50,7 +51,7 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if(wheelSelected) c.drawRect(0f,dp(3f),dp(2f),h-dp(3f),index)
         c.save()
         c.rotate(contentRotation,w/2,h/2)
-        val p=if(active) digits else digitsAuto
+        val p=if(wheelSelected) selectedDigits else if(active) digits else digitsAuto
         val l=if(wheelSelected) titleActive else title
         if(quarterOf(contentRotation)%2==0) {
             val pad=dp(7f)

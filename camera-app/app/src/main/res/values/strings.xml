@@ -240,4 +240,14 @@
     <string name="wheel_description">%1$s: %2$s</string>
     <string name="wheel_auto">Automatic exposure</string>
     <string name="wheel_auto_short">AUTO</string>
+    <string name="stock_tab">Stocks</string>
+    <string name="stock_all">All stocks</string>
+    <string name="stock_negative">Color negative</string>
+    <string name="stock_slide">Slide</string>
+    <string name="stock_mono">Black &amp; white</string>
+    <string name="stock_cinema">Cinema</string>
+    <string name="stock_cross">Cross-process</string>
+    <string name="stock_category">%1$s (%2$d) ▾</string>
+    <string name="stock_detail">Box ISO %1$d · %2$s · Grain %3$d/4</string>
+    <string name="stock_customize">Customize a copy of %1$s</string>
 </resources>

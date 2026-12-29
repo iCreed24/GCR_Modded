@@ -1,0 +1,44 @@
+package com.simoneluconi.gccamera.camera
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class FilmStockCatalogTest {
+    @Test fun fullCatalogHasIndependentStableIdsAndGrades() {
+        val stocks=FilmStockCatalog.all
+        assertEquals(79,stocks.size)
+        assertEquals(79,stocks.map { it.id }.toSet().size)
+        assertEquals(79,stocks.map { it.recipe }.toSet().size)
+        assertEquals(mapOf(StockKind.NEGATIVE to 30,StockKind.SLIDE to 17,StockKind.MONO to 22,
+            StockKind.CINEMA to 7,StockKind.CROSS to 3),stocks.groupingBy { it.kind }.eachCount())
+        for(stock in stocks) {
+            assertEquals(stock,FilmStockCatalog.find(stock.id))
+            assertEquals(stock.recipe,FilmRecipe.decode(stock.recipe.encode()))
+            assertEquals(0,stock.recipe.kelvin) // do not override user WB
+            assertTrue(stock.name.length<=RecipeLibrary.MAX_NAME)
+            assertEquals(stock.kind==StockKind.MONO,stock.recipe.base in 1..2)
+        }
+        assertNull(FilmStockCatalog.find(null))
+        assertNull(FilmStockCatalog.find("missing"))
+    }
+    @Test fun catalogDoesNotConsumePersonalSlotsAndCopiesAreIndependent() {
+        val stock=FilmStockCatalog.find("stock:portra400")!!
+        val lib=RecipeLibrary()
+        val (next,saved)=lib.add(stock.name,stock.recipe)
+        assertEquals(0,lib.recipes.size)
+        assertEquals(1,next.recipes.size)
+        assertNotEquals(stock.id,saved.id)
+        assertNull(FilmStockCatalog.find(saved.id))
+        assertEquals(stock.recipe,saved.recipe)
+    }
+    @Test fun catalogUsesExistingSoftwarePipelineWithIdentity() {
+        val caps=FilmCapabilities(emptyMap(),setOf("auto"),null,null,null)
+        for(stock in FilmStockCatalog.all) {
+            val selection=caps.resolve(FilmSimulation.CUSTOM,"auto",stock.recipe,stock.id,stock.name)
+            assertEquals(5,selection.look.software)
+            assertEquals(stock.recipe,selection.recipe)
+            assertEquals(stock.id,selection.recipeId)
+            assertEquals(stock.name,selection.recipeName)
+        }
+    }
+}

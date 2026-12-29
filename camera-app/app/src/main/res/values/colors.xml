@@ -17,4 +17,7 @@
     <color name="overlay_shadow">#59000000</color>
     <color name="overlay_mask">#99000000</color>
     <color name="status_bar_bg">#E6FCFAF6</color>
+    <color name="dial_metal_light">#FFC9C2B3</color>
+    <color name="dial_metal_dark">#FF928B7D</color>
+    <color name="film_rail">#FFB99161</color>
 </resources>

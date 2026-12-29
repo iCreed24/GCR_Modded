@@ -49,6 +49,8 @@ import com.simoneluconi.gccamera.camera.CameraCaps
 import com.simoneluconi.gccamera.camera.CameraController
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FrameInfo
+import com.simoneluconi.gccamera.camera.FilmStock
+import com.simoneluconi.gccamera.camera.FilmStockCatalog
 import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.FilmLook
 import com.simoneluconi.gccamera.camera.FilmRecipe
@@ -200,9 +202,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         recipeStore = RecipeStore(prefs.sp)
         val loaded = recipeStore.load(shot.recipe, getString(R.string.library_my_recipe))
         recipes = loaded.library
+        val stock = FilmStockCatalog.find(shot.recipeId)
         val personal = recipes.find(shot.recipeId) ?: recipes.recipes.firstOrNull()
-        shot = if (personal != null) shot.copy(recipe=personal.recipe, recipeId=personal.id, recipeName=personal.name)
-            else shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film, recipeId=null, recipeName=null)
+        shot = when {
+            stock != null -> shot.copy(recipe=stock.recipe,recipeId=stock.id,recipeName=stock.name)
+            personal != null -> shot.copy(recipe=personal.recipe,recipeId=personal.id,recipeName=personal.name)
+            else -> shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film,recipeId=null,recipeName=null)
+        }
         prefs.saveShot(shot)
         if (loaded.recovered) Toast.makeText(this,R.string.library_recovered,Toast.LENGTH_LONG).show()
         if (loaded.saveFailed) Toast.makeText(this,R.string.library_save_failed,Toast.LENGTH_LONG).show()
@@ -664,6 +670,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=entry.recipe,recipeId=entry.id,recipeName=entry.name),persist)
     }
 
+    private fun selectStock(stock: FilmStock) {
+        setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=stock.recipe,recipeId=stock.id,recipeName=stock.name))
+    }
+
     private fun baseFilm(base: Int) = listOf(FilmSimulation.STANDARD,FilmSimulation.MONO_CLASSIC,
         FilmSimulation.MONO_CONTRAST,FilmSimulation.NEGATIVE_PASTEL,FilmSimulation.CINEMA_SOFT)[base]
 
@@ -675,21 +685,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val dialog=FilmLibraryDialog.create(this,recipes.ordered(),films.filter { it!=FilmSimulation.CUSTOM },
             shot.film,shot.recipeId,::filmLabel,{ filmLabel(baseFilm(it)) },
             onSelect={ selectRecipe(it) },onPreset={ setShot(shot.copy(film=it)) },
-            onManage={ showRecipeActions(it) },onNew={ showRecipeEditor(null) },onImport={ importRecipe() })
+            onManage={ showRecipeActions(it) },onNew={ showRecipeEditor(null) },onImport={ importRecipe() },
+            onStock={ selectStock(it) },onCopyStock={ showRecipeEditor(null,it) })
         libraryDialog=dialog
         dialog.setOnDismissListener { if(libraryDialog===dialog) libraryDialog=null }
         dialog.show()
         FilmLibraryDialog.position(dialog,this)
     }
 
-    private fun showRecipeEditor(entry: NamedFilmRecipe?) {
+    private fun showRecipeEditor(entry: NamedFilmRecipe?, stock: FilmStock? = null) {
         if (recipeDialog != null || captureHold || writer.filmBusy() || caps == null || !resumed) return
         if (entry==null && recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) { notifyRecipe(R.string.library_full); return }
         cancelCountdown(); hideReview(); releaseZoom()
         if (halfPressed) halfRelease()
         val original = shot
-        val initial=entry?.recipe ?: FilmRecipe()
-        val name=entry?.name ?: recipes.suggestName(getString(R.string.library_my_recipe))
+        val initial=entry?.recipe ?: stock?.recipe ?: FilmRecipe()
+        val name=entry?.name ?: recipes.suggestName(stock?.name ?: getString(R.string.library_my_recipe))
         var committed = false
         val kelvins = listOf(0) + (3000..10000 step 100).filter { caps?.films?.supportsKelvin(it) == true }
         // Unsupported imported Kelvin must remain stored unless the user edits it.

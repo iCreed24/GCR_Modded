@@ -22,8 +22,12 @@ import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.PopupMenu
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.FilmSimulation
+import com.simoneluconi.gccamera.camera.FilmStock
+import com.simoneluconi.gccamera.camera.FilmStockCatalog
+import com.simoneluconi.gccamera.camera.StockKind
 import com.simoneluconi.gccamera.camera.NamedFilmRecipe
 
 /** Thumb-side continuous negative strip. Frames identify looks, not simulated sample photos. */
@@ -36,8 +40,8 @@ internal object FilmLibraryDialog {
     private val dark = Color.rgb(22,22,20)
 
     private data class Stock(val film: FilmSimulation, val name: String, val recipe: NamedFilmRecipe? = null,
-                             val detail: String = name) {
-        val id get() = recipe?.id
+                             val detail: String = name, val catalog: FilmStock? = null) {
+        val id get() = recipe?.id ?: catalog?.id
         val isSaved get() = recipe != null
     }
 
@@ -45,7 +49,7 @@ internal object FilmLibraryDialog {
                selectedFilm: FilmSimulation, selectedId: String?, label: (FilmSimulation) -> String,
                baseLabel: (Int) -> String, onSelect: (NamedFilmRecipe) -> Unit,
                onPreset: (FilmSimulation) -> Unit, onManage: (NamedFilmRecipe) -> Unit,
-               onNew: () -> Unit, onImport: () -> Unit): Dialog {
+               onNew: () -> Unit, onImport: () -> Unit, onStock: (FilmStock)->Unit, onCopyStock: (FilmStock)->Unit): Dialog {
         fun dp(n: Int) = (n*activity.resources.displayMetrics.density).toInt()
         fun string(id: Int) = activity.getString(id)
         fun shape(color: Int, border: Int = edge, radius: Int = 3) = GradientDrawable().apply {
@@ -70,8 +74,20 @@ internal object FilmLibraryDialog {
         }
         val looks=builtIns.map { Stock(it,label(it),detail=label(it)) }
         val personal=saved.map { Stock(FilmSimulation.CUSTOM,it.name,it,baseLabel(it.recipe.base)) }
-        var selected= (looks+personal).firstOrNull { it.film==selectedFilm && (!it.isSaved || it.id==selectedId) }
-        var savedTab=selected?.isSaved==true
+        fun kindLabel(kind: StockKind?) = string(when(kind) {
+            null -> R.string.stock_all
+            StockKind.NEGATIVE -> R.string.stock_negative
+            StockKind.SLIDE -> R.string.stock_slide
+            StockKind.MONO -> R.string.stock_mono
+            StockKind.CINEMA -> R.string.stock_cinema
+            StockKind.CROSS -> R.string.stock_cross
+        })
+        val catalog=FilmStockCatalog.all.map { Stock(FilmSimulation.CUSTOM,it.name,
+            detail=activity.getString(R.string.stock_detail,it.speed,kindLabel(it.kind),it.recipe.grain),catalog=it) }
+        var selected=(looks+personal+catalog).firstOrNull { it.film==selectedFilm && (it.id==null || it.id==selectedId) }
+        var tab=when { selected?.catalog!=null -> 1; selected?.isSaved==true -> 2; else -> 0 }
+        var kind: StockKind? = selected?.catalog?.kind ?: StockKind.NEGATIVE
+        val category=action("") {}
 
         val header=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
         val scroll=ScrollView(activity).apply {
@@ -80,36 +96,48 @@ internal object FilmLibraryDialog {
         }
         val shelf=LinearLayout(activity).apply {
             orientation=LinearLayout.VERTICAL
-            background=ColorDrawable(0xff624a32.toInt())
+            background=ColorDrawable(0xff805635.toInt())
         }
         scroll.addView(shelf,android.widget.FrameLayout.LayoutParams(-1,-2))
         val foot=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
         val activeName=txt("",12f,amber,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
-        val manage=action("⋯") { selected?.recipe?.let { dialog.dismiss(); onManage(it) } }
+        val manage=action("⋯") {
+            val item=selected
+            item?.recipe?.let { dialog.dismiss(); onManage(it) }
+            item?.catalog?.let { dialog.dismiss(); onCopyStock(it) }
+        }
         foot.addView(activeName,LinearLayout.LayoutParams(0,dp(40),1f))
         foot.addView(manage,LinearLayout.LayoutParams(dp(44),dp(40)))
         fun refreshFooter() {
             val item=selected
             activeName.text=if(item==null) string(R.string.library_shelf) else
                 activity.getString(R.string.library_loaded,item.name)
-            manage.visibility=if(item?.recipe!=null) View.VISIBLE else View.GONE
-            manage.contentDescription=item?.let { activity.getString(R.string.library_manage,it.name) }
+            manage.visibility=if(item?.id!=null) View.VISIBLE else View.GONE
+            manage.text=if(item?.catalog!=null) "+" else "⋯"
+            manage.contentDescription=item?.let { activity.getString(if(it.catalog!=null) R.string.stock_customize else R.string.library_manage,it.name) }
         }
         val buttons=mutableListOf<Pair<Stock,LinearLayout>>()
         fun refreshCards() {
             buttons.forEach { (stock,card) ->
                 val active=stock==selected
-                card.background=ColorDrawable(0xff624a32.toInt())
+                if(card.tag==active) return@forEach
+                card.tag=active
+                card.background=ColorDrawable(0xff805635.toInt())
                 card.isSelected=active
                 val frame=card.getChildAt(1)
-                frame.background=shape(if(active) 0xff413321.toInt() else dark,if(active) amber else edge,1)
+                frame.background=shape(if(active) 0xff46301b.toInt() else 0xff241d15.toInt(),if(active) amber else 0xff62462d.toInt(),1)
+                val mark=(frame as LinearLayout).getChildAt(0) as TextView
+                val original=mark.tag as String
+                mark.text=if(active) "$original  ●" else original
             }
             refreshFooter()
         }
         fun renderShelf() {
             buttons.clear()
             shelf.removeAllViews()
-            val entries=if(savedTab) personal else looks
+            val entries=when(tab) { 1 -> catalog.filter { kind==null || it.catalog?.kind==kind }; 2 -> personal; else -> looks }
+            category.visibility=if(tab==1) View.VISIBLE else View.GONE
+            category.text=activity.getString(R.string.stock_category,kindLabel(kind),entries.size)
             if(entries.isEmpty()) shelf.addView(txt(string(R.string.library_empty),13f,ink).apply {
                 gravity=Gravity.CENTER
                 setPadding(dp(12),dp(15),dp(12),dp(15))
@@ -118,7 +146,7 @@ internal object FilmLibraryDialog {
                 val card=LinearLayout(activity).apply {
                     orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                     isFocusable=true
-                    contentDescription=if(stock.isSaved) "${stock.name}, ${stock.detail}" else stock.name
+                    contentDescription=if(stock.id!=null) "${stock.name}, ${stock.detail}" else stock.name
                 }
                 card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(15),-1))
                 val frame=LinearLayout(activity).apply {
@@ -126,13 +154,14 @@ internal object FilmLibraryDialog {
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
                 val filmMark=txt("%02d  ·  %s".format(index+1,
-                    if(stock.recipe?.favorite==true) "★" else if(stock.isSaved) string(R.string.library_recipes_short) else string(R.string.library_looks_short)),10f,stockColor(stock.film,stock.recipe?.recipe?.base),true)
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) "35mm" else if(stock.isSaved) string(R.string.library_recipes_short) else string(R.string.library_looks_short)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {
                     maxLines=2; ellipsize=TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
-                if(stock.isSaved) frame.addView(txt(stock.detail,10f,muted).apply {
-                    maxLines=1; ellipsize=TextUtils.TruncateAt.END
+                if(stock.id!=null) frame.addView(txt(stock.detail,10f,muted).apply {
+                    maxLines=2; ellipsize=TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
                 card.addView(frame,LinearLayout.LayoutParams(0,-1,1f).apply {
                     topMargin=dp(3); bottomMargin=dp(3)
@@ -140,14 +169,17 @@ internal object FilmLibraryDialog {
                 card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(15),-1))
                 card.setOnClickListener {
                     selected=stock
-                    stock.recipe?.let(onSelect) ?: onPreset(stock.film)
+                    when { stock.recipe!=null -> onSelect(stock.recipe); stock.catalog!=null -> onStock(stock.catalog); else -> onPreset(stock.film) }
                     refreshCards()
                 }
                 stock.recipe?.let { recipe ->
                     card.setOnLongClickListener { dialog.dismiss(); onManage(recipe); true }
                 }
+                stock.catalog?.let { item ->
+                    card.setOnLongClickListener { dialog.dismiss(); onCopyStock(item); true }
+                }
                 buttons.add(stock to card)
-                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.isSaved) 78 else 66)))
+                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.id!=null) 92 else 66)))
             }
             refreshCards()
             scroll.post {
@@ -155,19 +187,28 @@ internal object FilmLibraryDialog {
                 scroll.scrollTo(0,if(card==null) 0 else card.top-(scroll.height-card.height)/2)
             }
         }
-        val looksButton=action(string(R.string.library_looks_short)) {}
-        val savedButton=action(string(R.string.library_recipes_short)) {}
+        val tabs=listOf(action(string(R.string.library_looks_short)) {},
+            action(string(R.string.stock_tab)) {}, action(string(R.string.library_recipes_short)) {})
         fun refreshTabs() {
-            listOf(looksButton to !savedTab,savedButton to savedTab).forEach { (button,active) ->
+            tabs.forEachIndexed { i,button ->
+                val active=tab==i
                 button.setTextColor(if(active) dark else ink)
                 button.background=shape(if(active) amber else surface,if(active) amber else edge)
                 button.isSelected=active
             }
         }
-        looksButton.setOnClickListener { savedTab=false; refreshTabs(); renderShelf() }
-        savedButton.setOnClickListener { savedTab=true; refreshTabs(); renderShelf() }
-        header.addView(looksButton,LinearLayout.LayoutParams(0,dp(40),1f))
-        header.addView(savedButton,LinearLayout.LayoutParams(0,dp(40),1f).apply { marginStart=dp(4) })
+        tabs.forEachIndexed { i,button ->
+            button.setOnClickListener { tab=i; refreshTabs(); renderShelf() }
+            header.addView(button,LinearLayout.LayoutParams(0,dp(40),1f).apply { marginStart=dp(if(i==0) 0 else 3) })
+        }
+        category.setOnClickListener {
+            val kinds=listOf<StockKind?>(null)+StockKind.entries
+            PopupMenu(activity,category).apply {
+                kinds.forEachIndexed { i,k -> menu.add(0,i,i,kindLabel(k)) }
+                setOnMenuItemClickListener { item -> kind=kinds[item.itemId]; renderShelf(); true }
+                show()
+            }
+        }
         val actions=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
         fun addAction(view: View) {
             actions.addView(view,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginStart=dp(2); marginEnd=dp(2) })
@@ -176,6 +217,7 @@ internal object FilmLibraryDialog {
         addAction(action(string(R.string.library_import)) { dialog.dismiss(); onImport() })
         addAction(action(string(R.string.library_done)) { dialog.dismiss() })
         root.addView(header,LinearLayout.LayoutParams(-1,dp(40)))
+        root.addView(category,LinearLayout.LayoutParams(-1,dp(40)))
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(5) })
         root.addView(foot,LinearLayout.LayoutParams(-1,dp(40)))
         root.addView(actions,LinearLayout.LayoutParams(-1,dp(42)))

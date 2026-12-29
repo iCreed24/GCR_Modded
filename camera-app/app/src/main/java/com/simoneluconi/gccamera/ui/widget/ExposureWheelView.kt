@@ -3,11 +3,15 @@ package com.simoneluconi.gccamera.ui.widget
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.Path
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
 import android.view.View
 import com.simoneluconi.gccamera.R
 import kotlin.math.abs
@@ -35,10 +39,14 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
     private val rim = fillPaint(R.color.surface_variant)
     private val face = fillPaint(R.color.background)
     private val line = strokePaint(R.color.outline,1f)
-    private val mark = strokePaint(R.color.on_surface_muted,1f)
+    private val mark = strokePaint(R.color.on_surface_muted,1.25f)
+    private val markShadow = strokePaint(R.color.background,1.25f)
+    private val bevel = strokePaint(R.color.on_surface_muted,.7f)
+    private val pointer = fillPaint(R.color.accent)
+    private val triangle = Path()
     private val accent = strokePaint(R.color.accent,2f)
     private val label = textPaint(10f,R.color.accent,true,Paint.Align.CENTER)
-    private val digits = textPaint(15f,R.color.on_surface,true,Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
+    private val digits = textPaint(17f,R.color.accent,true,Paint.Align.CENTER).apply { typeface=Typeface.MONOSPACE }
     private val muted = textPaint(12f,R.color.on_surface_muted,true,Paint.Align.CENTER)
     private val arrow = textPaint(19f,R.color.accent,true,Paint.Align.CENTER)
 
@@ -50,6 +58,13 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
         invalidate()
     }
 
+    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        if(h>0) rim.shader=LinearGradient(0f,0f,0f,h.toFloat(),
+            intArrayOf(color(R.color.dial_metal_light),color(R.color.dial_metal_dark),color(R.color.dial_metal_light)),
+            floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+    }
+
     override fun onDraw(c: Canvas) {
         val cx=width/2f; val cy=height/2f
         val r=(minOf(cx,cy)-dp(2f)).coerceAtLeast(0f)
@@ -57,17 +72,24 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
         c.drawCircle(cx,cy,r,rim)
         c.drawCircle(cx,cy,r,line)
         c.drawCircle(cx,cy,r*.76f,face)
-        c.drawCircle(cx,cy,r*.76f,line)
-        for(i in 0 until 36) {
-            val a=(i*10f+angle)*Math.PI/180
+        c.drawCircle(cx,cy,r*.78f,bevel)
+        c.drawCircle(cx,cy,r*.72f,line)
+        for(i in 0 until 48) {
+            val a=(i*7.5f+angle)*Math.PI/180
             val x=cos(a).toFloat(); val y=sin(a).toFloat()
-            val inner=if(i%3==0) .81f else .88f
+            val inner=.82f
             c.drawLine(cx+x*r*inner,cy+y*r*inner,cx+x*r*.97f,cy+y*r*.97f,mark)
+            c.drawLine(cx+x*r*inner-y*dp(1f),cy+y*r*inner+x*dp(1f),cx+x*r*.97f-y*dp(1f),cy+y*r*.97f+x*dp(1f),markShadow)
         }
         c.save()
         c.rotate(contentRotation,cx,cy)
         if(adjustable) {
-            c.drawLine(cx,cy-r,cx,cy-r*.78f,accent)
+            triangle.reset()
+            triangle.moveTo(cx-dp(4f),cy-r)
+            triangle.lineTo(cx+dp(4f),cy-r)
+            triangle.lineTo(cx,cy-r*.79f)
+            triangle.close()
+            c.drawPath(triangle,pointer)
             c.drawText("‹",cx-r*.91f,centreBaseline(arrow,cy),arrow)
             c.drawText("›",cx+r*.91f,centreBaseline(arrow,cy),arrow)
             val fit=((r*1.36f)/maxOf(label.measureText(target),digits.measureText(value),1f)).coerceAtMost(1f)
@@ -131,6 +153,7 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
     private fun step(n: Int) {
         angle=(angle+n*18f)%360f
         onStep?.invoke(n)
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
     }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {

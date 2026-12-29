@@ -1,5 +1,6 @@
 #include "gccore/film.h"
 #include "film_fast.h"
+#include "film_effects.h"
 #include <csetjmp>
 #include <chrono>
 #include <cstdio>
@@ -19,9 +20,9 @@ inline void elapsed(uint64_t& total, Clock::time_point from) {
 // No libjpeg state is touched by the worker. It only transforms independent
 // decoded scanlines, with the original absolute x/y grain coordinates.
 void gradeRows(JSAMPARRAY rows, JDIMENSION count, JDIMENSION width, JDIMENSION firstY,
-               int style, const detail::RecipeTransform& transform) {
+               int style, const detail::RecipeTransform& transform, const detail::FilmEffects* effects) {
     if (style==5) {
-        transform.dispatch([&](auto base, auto grain) {
+        auto run=[&](auto applyEffects) { transform.dispatch([&](auto base, auto grain) {
             constexpr int Base=decltype(base)::value;
             constexpr bool Grain=decltype(grain)::value;
             for (JDIMENSION y=0; y<count; ++y) {
@@ -29,11 +30,13 @@ void gradeRows(JSAMPARRAY rows, JDIMENSION count, JDIMENSION width, JDIMENSION f
                 for (JDIMENSION x=0; x<width; ++x) {
                     auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
                     transform.pixel<Base,Grain>(r,g,b,x,firstY+y);
+                    if constexpr (decltype(applyEffects)::value) effects->pixel(r,g,b,x,firstY+y);
                     if constexpr (Base==1 || Base==2 || Base==6 || Base==8) rgb[x]=r;
                     else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
                 }
             }
-        });
+        }); };
+        if(effects) run(std::true_type{}); else run(std::false_type{});
         return;
     }
     for (JDIMENSION y=0; y<count; ++y) {
@@ -75,6 +78,7 @@ struct GradeWorker {
     JDIMENSION count=0,width=0,firstY=0;
     int style=0;
     const detail::RecipeTransform* transform=nullptr;
+    const detail::FilmEffects* effects=nullptr;
 
     static void* run(void* opaque) {
         auto& w=*static_cast<GradeWorker*>(opaque);
@@ -83,7 +87,7 @@ struct GradeWorker {
             while (!w.pending && !w.stopping) pthread_cond_wait(&w.cv,&w.mutex);
             if (w.stopping) break;
             pthread_mutex_unlock(&w.mutex);
-            gradeRows(w.rows,w.count,w.width,w.firstY,w.style,*w.transform);
+            gradeRows(w.rows,w.count,w.width,w.firstY,w.style,*w.transform,w.effects);
             pthread_mutex_lock(&w.mutex);
             w.pending=false;
             pthread_cond_broadcast(&w.cv);
@@ -91,8 +95,8 @@ struct GradeWorker {
         pthread_mutex_unlock(&w.mutex);
         return nullptr;
     }
-    bool start(int s, const detail::RecipeTransform& t) {
-        style=s; transform=&t;
+    bool start(int s, const detail::RecipeTransform& t, const detail::FilmEffects* e) {
+        style=s; transform=&t; effects=e;
         if (pthread_mutex_init(&mutex,nullptr)!=0) return false;
         if (pthread_cond_init(&cv,nullptr)!=0) {pthread_mutex_destroy(&mutex); return false;}
         if (pthread_create(&thread,nullptr,run,this)!=0) {
@@ -102,14 +106,14 @@ struct GradeWorker {
         return true;
     }
     void grade(JSAMPARRAY batch, JDIMENSION n, JDIMENSION w, JDIMENSION y,
-               int s, const detail::RecipeTransform& t) {
-        if (!active || n<2) { gradeRows(batch,n,w,y,s,t); return; }
+               int s, const detail::RecipeTransform& t, const detail::FilmEffects* e) {
+        if (!active || n<2) { gradeRows(batch,n,w,y,s,t,e); return; }
         const JDIMENSION half=n/2;
         pthread_mutex_lock(&mutex);
         rows=batch+half; count=n-half; width=w; firstY=y+half; pending=true;
         pthread_cond_broadcast(&cv);
         pthread_mutex_unlock(&mutex);
-        gradeRows(batch,half,w,y,s,t);
+        gradeRows(batch,half,w,y,s,t,e);
         pthread_mutex_lock(&mutex);
         while (pending) pthread_cond_wait(&cv,&mutex);
         pthread_mutex_unlock(&mutex);
@@ -191,6 +195,7 @@ struct Job {
     jpeg_destination_mgr dest{};
     FilmTimings timings{};
     GradeWorker worker;
+    detail::FilmEffects* effects=nullptr;
     ThumbBuilder thumb;
     Clock::time_point stamp{};
     static void start(j_compress_ptr c) {
@@ -224,6 +229,7 @@ struct Job {
     }
     ~Job() {
         worker.stop();
+        delete effects;
         jpeg_destroy_decompress(&dec);
         jpeg_destroy_compress(&enc);
         std::free(data);
@@ -238,7 +244,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     if (!input || !size || !validFilm(style) || quality < 1 || quality > 100 ||
         (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
     const auto start=timings ? Clock::now() : Clock::time_point{};
-    const detail::RecipeTransform transform = style==5 ? detail::RecipeTransform(*recipe) : detail::RecipeTransform();
+    const detail::RecipeTransform transform = style==5 ? detail::RecipeTransform(detail::baseGrade(*recipe)) : detail::RecipeTransform();
     Job* const j = new (std::nothrow) Job;
     if (!j) return false;
     if (timings) elapsed(j->timings.gradeUs, start);
@@ -252,6 +258,34 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         j->dec.image_width > 8192 || j->dec.image_height > 8192 ||
         static_cast<uint64_t>(j->dec.image_width)*j->dec.image_height > 24000000 ||
         j->dec.progressive_mode || j->dec.num_components != 3) { delete j; return false; }
+    if(style==5 && detail::hasEffects(*recipe)) {
+        j->effects=new(std::nothrow) detail::FilmEffects(*recipe,j->dec.image_width,j->dec.image_height,transform.mono);
+        if(!j->effects) { delete j; return false; }
+        if(detail::spatialEffects(*recipe)) {
+            // Scaled IDCT analysis pass: one scanline, no full-resolution RGB buffer.
+            j->dec.scale_num=1; j->dec.scale_denom=8;
+            j->dec.out_color_space=JCS_RGB;
+            jpeg_start_decompress(&j->dec);
+            JSAMPARRAY sample=(*j->dec.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&j->dec),JPOOL_IMAGE,j->dec.output_width*3,1);
+            int gy=0;
+            while(j->dec.output_scanline<j->dec.output_height) {
+                const int y=j->dec.output_scanline;
+                if(jpeg_read_scanlines(&j->dec,sample,1)!=1) { delete j; return false; }
+                while(gy<j->effects->gh && j->effects->sampleY(gy,j->dec.output_height)==y) {
+                    for(int gx=0;gx<j->effects->gw;++gx) {
+                        const int x=j->effects->sampleX(gx,j->dec.output_width);
+                        j->effects->sample(gx,gy,sample[0][3*x],sample[0][3*x+1],sample[0][3*x+2],transform);
+                    }
+                    ++gy;
+                }
+            }
+            jpeg_finish_decompress(&j->dec);
+            j->effects->finish();
+            jpeg_mem_src(&j->dec,input,static_cast<unsigned long>(size));
+            if(jpeg_read_header(&j->dec,TRUE)!=JPEG_HEADER_OK) { delete j; return false; }
+            j->dec.scale_num=1; j->dec.scale_denom=1;
+        }
+    }
     j->dec.out_color_space = JCS_RGB;
     jpeg_start_decompress(&j->dec);
     if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
@@ -278,7 +312,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         reinterpret_cast<j_common_ptr>(&j->dec),JPOOL_IMAGE,j->dec.output_width*3,STRIPE);
     if (timings) j->stamp=Clock::now();
     if (parallel && style==5 && j->dec.output_width>=1024 && j->dec.output_height>=64)
-        j->worker.start(style,transform);
+        j->worker.start(style,transform,j->effects);
     j->timings.workers=j->worker.active?2:1;
     j->thumb.init(thumbnail,static_cast<int>(j->dec.output_width),static_cast<int>(j->dec.output_height));
     if (timings) elapsed(j->timings.gradeUs,j->stamp);
@@ -293,7 +327,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
             read+=n;
         }
         if (timings) {elapsed(j->timings.decodeUs,j->stamp); j->stamp=Clock::now();}
-        j->worker.grade(rows,read,j->dec.output_width,y,style,transform);
+        j->worker.grade(rows,read,j->dec.output_width,y,style,transform,j->effects);
         if (timings) {elapsed(j->timings.gradeUs,j->stamp); j->stamp=Clock::now();}
         j->thumb.collect(rows,read,y,mono);
         if (timings) {elapsed(j->timings.thumbUs,j->stamp); j->stamp=Clock::now();}

@@ -12,7 +12,7 @@ import org.json.JSONObject
 object RecipeJson {
     const val MAX_IMPORT_BYTES = 16 * 1024
     private const val MAX_LIBRARY_BYTES = 64 * 1024
-    private const val SCHEMA = 1
+    private const val SCHEMA = 2
 
     private fun strictInt(o: JSONObject, key: String): Int = when (val v = o.get(key)) {
         is Int -> v
@@ -21,46 +21,60 @@ object RecipeJson {
     }
     private fun strictString(o: JSONObject, key: String) = o.get(key) as? String
         ?: throw IllegalArgumentException("not a string: $key")
-    private fun recipeObject(r: FilmRecipe) = JSONObject()
+    private fun recipeObject(r: FilmRecipe, schema: Int) = JSONObject()
         .put("base",r.base).put("contrast",r.contrast).put("saturation",r.saturation)
         .put("warmth",r.warmth).put("tint",r.tint).put("shadows",r.shadows)
         .put("highlights",r.highlights).put("grain",r.grain).put("kelvin",r.kelvin)
+        .apply { if (schema == 2) {
+            put("organic",r.organic).put("halation",r.halation).put("bloom",r.bloom)
+                .put("softness",r.softness).put("vignette",r.vignette)
+        } }
 
-    private fun readRecipe(o: JSONObject) = FilmRecipe(
+    private fun readRecipe(o: JSONObject, schema: Int): FilmRecipe {
+        fun effect(key: String) = if (schema == 1) 0 else strictInt(o,key)
+        return FilmRecipe(
         strictInt(o,"base"),strictInt(o,"contrast"),strictInt(o,"saturation"),
         strictInt(o,"warmth"),strictInt(o,"tint"),strictInt(o,"shadows"),
         strictInt(o,"highlights"),strictInt(o,"grain"),strictInt(o,"kelvin"),
-    )
+        effect("organic"),effect("halation"),effect("bloom"),effect("softness"),effect("vignette"),
+        )
+    }
 
-    fun export(entry: NamedFilmRecipe): String = JSONObject().put("schema",SCHEMA)
-        .put("name",entry.name).put("recipe",recipeObject(entry.recipe)).toString(2)
+    fun export(entry: NamedFilmRecipe): String {
+        val schema = if (entry.recipe.hasAnalogSettings) SCHEMA else 1
+        return JSONObject().put("schema",schema)
+            .put("name",entry.name).put("recipe",recipeObject(entry.recipe,schema)).toString(2)
+    }
 
     fun decodeExport(text: String): Pair<String, FilmRecipe> {
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_IMPORT_BYTES)
         val o = JSONObject(text)
-        require(strictInt(o,"schema")==SCHEMA)
-        return RecipeLibrary.cleanName(strictString(o,"name")) to readRecipe(o.getJSONObject("recipe"))
+        val schema = strictInt(o,"schema")
+        require(schema in 1..SCHEMA)
+        return RecipeLibrary.cleanName(strictString(o,"name")) to readRecipe(o.getJSONObject("recipe"),schema)
     }
 
     fun encode(library: RecipeLibrary): String {
+        val schema = if (library.recipes.any { it.recipe.hasAnalogSettings }) SCHEMA else 1
         val rows = JSONArray()
         library.recipes.forEach { entry ->
             rows.put(JSONObject().put("id",entry.id).put("name",entry.name)
-                .put("favorite",entry.favorite).put("recipe",recipeObject(entry.recipe)))
+                .put("favorite",entry.favorite).put("recipe",recipeObject(entry.recipe,schema)))
         }
-        return JSONObject().put("schema",SCHEMA).put("recipes",rows).toString()
+        return JSONObject().put("schema",schema).put("recipes",rows).toString()
     }
 
     fun decode(text: String): RecipeLibrary {
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_LIBRARY_BYTES)
         val o=JSONObject(text)
-        require(strictInt(o,"schema")==SCHEMA)
+        val schema = strictInt(o,"schema")
+        require(schema in 1..SCHEMA)
         val rows=o.getJSONArray("recipes")
         require(rows.length() <= RecipeLibrary.MAX_RECIPES)
         return RecipeLibrary(List(rows.length()) { i ->
             val row=rows.getJSONObject(i)
             NamedFilmRecipe(strictString(row,"id"),strictString(row,"name"),
-                readRecipe(row.getJSONObject("recipe")),row.get("favorite") as? Boolean
+                readRecipe(row.getJSONObject("recipe"),schema),row.get("favorite") as? Boolean
                     ?: throw IllegalArgumentException("invalid favorite flag"))
         })
     }

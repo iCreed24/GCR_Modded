@@ -182,10 +182,12 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_lutKernel(JNIEnv* env, jclass) 
 }
 static bool readFilmRecipe(JNIEnv* env, jint style, jintArray values, gccore::FilmRecipe& recipe) {
     if (style != 5) return values == nullptr;
-    if (!values || env->GetArrayLength(values) != 8) return false;
-    jint v[8]; env->GetIntArrayRegion(values, 0, 8, v);
+    if (!values) return false;
+    const auto n=env->GetArrayLength(values);
+    if (n!=8 && n!=13) return false;
+    jint v[13]{}; env->GetIntArrayRegion(values, 0, n, v);
     if (env->ExceptionCheck()) return false;
-    recipe = {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]};
+    recipe = {v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[12]};
     return gccore::validRecipe(recipe);
 }
 

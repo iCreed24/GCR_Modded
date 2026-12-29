@@ -192,11 +192,55 @@ static void checkPreviewParity(int lastBase) {
     }
 }
 
+static void checkAnalogEffects() {
+    constexpr int W=192,H=144,OW=W/2,OH=H/2;
+    std::vector<uint8_t> nv(W*H*3/2,128);
+    std::vector<uint32_t> neutral(OW*OH), graded(OW*OH), again(OW*OH);
+    auto run=[&](const FilmRecipe& r,std::vector<uint32_t>& out,int step=2) {
+        assert(filmPreview(nv.data(),nv.size(),W,H,5,out.data(),out.size(),&r,step));
+    };
+    FilmRecipe r{};
+    run(r,neutral);
+    r.vignette=4; run(r,graded);
+    assert((graded.front()&255)<(neutral.front()&255));
+    assert(graded[(OH/2)*OW+OW/2]==neutral[(OH/2)*OW+OW/2]);
+    r={}; r.organic=1; r.grain=4; run(r,graded); run(r,again);
+    assert(graded==again && graded!=neutral);
+    auto spread=[&](uint8_t y) {
+        std::fill(nv.begin(),nv.begin()+W*H,y);
+        run(r,graded); int lo=255,hi=0;
+        for(auto c:graded) {lo=std::min(lo,int(c&255));hi=std::max(hi,int(c&255));}
+        return hi-lo;
+    };
+    assert(spread(128)>spread(32)); assert(spread(128)>spread(220));
+    std::fill(nv.begin(),nv.begin()+W*H,90);
+    for(int y=H/2-12;y<H/2+12;++y)
+        for(int x=W/2-12;x<W/2+12;++x) nv[y*W+x]=235;
+    r={}; run(r,neutral);
+    const int edge=OH/2*OW+OW/2+7;
+    r.halation=4; run(r,graded);
+    assert(((graded[edge]>>16)&255)>((neutral[edge]>>16)&255));
+    assert(((graded[edge]>>16)&255)>(graded[edge]&255));
+    r={}; r.bloom=4; run(r,graded);
+    assert((graded[edge]&255)>(neutral[edge]&255));
+    r={}; r.softness=4; run(r,graded);
+    const int inside=OH/2*OW+OW/2+5;
+    assert((graded[inside]&255)<(neutral[inside]&255));
+    r.base=1; r.halation=4; r.bloom=4; r.vignette=3; r.grain=4; r.organic=1;
+    run(r,graded); run(r,again); assert(graded==again);
+    for(auto c:graded) assert(((c>>16)&255)==(c&255) && ((c>>8)&255)==(c&255));
+    run(r,graded,3);
+    for(size_t i=0;i<(W/3)*(H/3);++i) {
+        auto c=graded[i]; assert(((c>>16)&255)==(c&255) && ((c>>8)&255)==(c&255));
+    }
+    r.halation=5; assert(!validRecipe(r)); r.halation=0; r.organic=2; assert(!validRecipe(r));
+}
 int main(int argc,char** argv) {
     checkLutInterpolation();
     if(argc>1) checkStockLuts(argv[1]);
     checkPreviewParity(argc>1 ? detail::LUT_LAST : 4);
     checkRecipeParity();
+    checkAnalogEffects();
     assert(!validFilm(0) && validFilm(5) && !validFilm(6));
     for (int i=1; i<=4; ++i) {
         assert(validFilm(i));
@@ -333,6 +377,19 @@ int main(int argc,char** argv) {
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    recipe={}; recipe.base=1; recipe.organic=1; recipe.grain=3;
+    recipe.halation=2; recipe.bloom=2; recipe.softness=2; recipe.vignette=3;
+    assert(filmJpeg(input,size,5,90,&out,&len,&recipe,&timing,&thumb));
+    assert(filmJpeg(input,size,5,90,&serial,&serialLen,&recipe,&serialTiming,nullptr,false));
+    assert(len==serialLen && !std::memcmp(out,serial,len));
+    assert(thumb.width==320 && thumb.height==240);
+    for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+        const auto v=thumbbuf[i]; assert(((v>>16)&255)==(v&255) && ((v>>8)&255)==(v&255));
+    }
+    d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+    jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components==1 && d.image_width==4608 && d.image_height==3456);
+    jpeg_destroy_decompress(&d); free(out); out=nullptr; free(serial); serial=nullptr;
     if(argc>1) {
         using namespace gccore::detail;
         // Full resolution for prior six plus a new negative, slide and mono.
@@ -349,6 +406,19 @@ int main(int argc,char** argv) {
             }
         }
     }
+    recipe={}; recipe.base=1; recipe.organic=1; recipe.grain=3;
+    recipe.halation=2; recipe.bloom=2; recipe.softness=2; recipe.vignette=3;
+    assert(filmJpeg(input,size,5,90,&out,&len,&recipe,&timing,&thumb));
+    assert(filmJpeg(input,size,5,90,&serial,&serialLen,&recipe,&serialTiming,nullptr,false));
+    assert(len==serialLen && !std::memcmp(out,serial,len));
+    assert(thumb.width==320 && thumb.height==240);
+    for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+        const auto v=thumbbuf[i]; assert(((v>>16)&255)==(v&255) && ((v>>8)&255)==(v&255));
+    }
+    d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+    jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components==1 && d.image_width==4608 && d.image_height==3456);
+    jpeg_destroy_decompress(&d); free(out); out=nullptr; free(serial); serial=nullptr;
     if(argc>1) {
         using namespace gccore::detail;
         jpeg_compress_struct small{}; jpeg_error_mgr se{}; small.err=jpeg_std_error(&se);

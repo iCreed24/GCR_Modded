@@ -1,5 +1,8 @@
 #include "gccore/film.h"
 #include "film_fast.h"
+#include "film_effects.h"
+#include <memory>
+#include <new>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -51,7 +54,8 @@ bool validFilm(int style) { return style >= 1 && style <= 5; }
 bool validRecipe(const FilmRecipe& r) {
     const auto signedLevel=[](int n){ return n>=-4 && n<=4; };
     return r.base>=0 && r.base<=detail::LUT_LAST && (r.base<detail::LUT_FIRST || detail::filmLutData(r.base)) && r.grain>=0 && r.grain<=4 &&
-        signedLevel(r.contrast) && signedLevel(r.saturation) && signedLevel(r.warmth) &&
+        r.organic>=0 && r.organic<=1 && r.halation>=0 && r.halation<=4 && r.bloom>=0 && r.bloom<=4 &&
+        r.softness>=0 && r.softness<=4 && r.vignette>=0 && r.vignette<=4 && signedLevel(r.contrast) && signedLevel(r.saturation) && signedLevel(r.warmth) &&
         signedLevel(r.tint) && signedLevel(r.shadows) && signedLevel(r.highlights);
 }
 void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b) {
@@ -107,6 +111,31 @@ bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint
     if (!nv21 || !output || !validFilm(style) || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step!=2 && step!=3) || w%step || h%step) return false;
     const size_t pixels = static_cast<size_t>(w)*h;
     if (size < pixels*3/2 || count < pixels/(step*step) || (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
+    if(style==5 && detail::hasEffects(*recipe)) {
+        const auto grade=detail::baseGrade(*recipe);
+        const detail::RecipeTransform transform(grade);
+        const int ow=w/step, oh=h/step;
+        auto effect=std::unique_ptr<detail::FilmEffects>(new(std::nothrow) detail::FilmEffects(*recipe,ow,oh,transform.mono));
+        if(!effect) return false;
+        if(detail::spatialEffects(*recipe)) {
+            for(int gy=0;gy<effect->gh;++gy) for(int gx=0;gx<effect->gw;++gx) {
+                const int x=effect->sampleX(gx,ow)*step, y=effect->sampleY(gy,oh)*step;
+                const int l=298*std::max(0,int(nv21[y*w+x])-16)+128;
+                const auto* uv=nv21+pixels+(y/2)*w+(x&~1);
+                const int v=int(uv[0])-128,u=int(uv[1])-128;
+                effect->sample(gx,gy,clip(std::max(0,l+409*v)>>8),clip(std::max(0,l-100*u-208*v)>>8),clip(std::max(0,l+516*u)>>8),transform);
+            }
+            effect->finish();
+        }
+        if(!(step==2 ? previewDispatch<2>(nv21,w,h,style,output,&grade) : previewDispatch<3>(nv21,w,h,style,output,&grade))) return false;
+        for(int y=0;y<oh;++y) for(int x=0;x<ow;++x) {
+            auto& p=output[y*ow+x];
+            uint8_t r=p>>16,g=p>>8,b=p;
+            effect->pixel(r,g,b,x,y);
+            p=0xff000000u|(uint32_t(r)<<16)|(uint32_t(g)<<8)|b;
+        }
+        return true;
+    }
     return step==2 ? previewDispatch<2>(nv21,w,h,style,output,recipe) : previewDispatch<3>(nv21,w,h,style,output,recipe);
 }
 }

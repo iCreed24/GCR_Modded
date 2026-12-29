@@ -193,6 +193,13 @@
     <string name="recipe_shadows">Shadows</string>
     <string name="recipe_highlights">Highlights</string>
     <string name="recipe_grain">Grain</string>
+    <string name="recipe_organic">Grain character</string>
+    <string name="recipe_grain_organic">Organic</string>
+    <string name="recipe_grain_legacy">Legacy</string>
+    <string name="recipe_halation">Halation (warm glow)</string>
+    <string name="recipe_bloom">Highlight bloom</string>
+    <string name="recipe_softness">Diffusion softness</string>
+    <string name="recipe_vignette">Vignette</string>
     <string name="recipe_level">%1$s: %2$s</string>
     <string name="recipe_apply">Apply</string>
     <string name="recipe_reset">Reset</string>

@@ -63,7 +63,8 @@ internal object RecipeEditor {
         text(R.string.recipe_hint)
         val labels = intArrayOf(R.string.recipe_contrast, R.string.recipe_saturation,
             R.string.recipe_warmth, R.string.recipe_tint, R.string.recipe_shadows,
-            R.string.recipe_highlights, R.string.recipe_grain)
+            R.string.recipe_highlights, R.string.recipe_grain, R.string.recipe_organic,
+            R.string.recipe_halation, R.string.recipe_bloom, R.string.recipe_softness, R.string.recipe_vignette)
         val values = initial.nativeValues()
         val sliders = mutableListOf<SeekBar>()
         val captions = mutableListOf<TextView>()
@@ -74,12 +75,13 @@ internal object RecipeEditor {
             val recipe = FilmRecipe(selectedBase,
                 sliders[0].progress-4, sliders[1].progress-4, sliders[2].progress-4,
                 sliders[3].progress-4, sliders[4].progress-4, sliders[5].progress-4,
-                sliders[6].progress, selectedKelvin)
+                sliders[6].progress, selectedKelvin, sliders[7].progress, sliders[8].progress,
+                sliders[9].progress, sliders[10].progress, sliders[11].progress)
             val mono = FilmLutCatalog.isMono(recipe.base)
             for (i in labels.indices) {
-                val level = if (i == 6) sliders[i].progress else sliders[i].progress-4
+                val level = if (i >= 6) sliders[i].progress else sliders[i].progress-4
                 captions[i].text = activity.getString(R.string.recipe_level,
-                    activity.getString(labels[i]), if (level > 0) "+$level" else level.toString())
+                    activity.getString(labels[i]), if (i == 7) activity.getString(if (level == 1) R.string.recipe_grain_organic else R.string.recipe_grain_legacy) else if (i < 6 && level > 0) "+$level" else level.toString())
                 sliders[i].isEnabled = !mono || i !in 1..3
                 captions[i].alpha = if (sliders[i].isEnabled) 1f else 0.45f
             }
@@ -91,8 +93,8 @@ internal object RecipeEditor {
         for (i in labels.indices) {
             captions += text(labels[i])
             val slider = SeekBar(themed).apply {
-                max = if (i == 6) 4 else 8
-                progress = values[i+1] + if (i == 6) 0 else 4
+                max = when { i < 6 -> 8; i == 7 -> 1; else -> 4 }
+                progress = values[i+1] + if (i >= 6) 0 else 4
                 contentDescription = activity.getString(labels[i])
             }
             sliders += slider
@@ -137,7 +139,7 @@ internal object RecipeEditor {
                 selectedKelvin = 0
                 base.setSelection(0)
                 wb.setSelection(0)
-                sliders.forEachIndexed { i, slider -> slider.progress = if (i==6) 0 else 4 }
+                sliders.forEachIndexed { i, slider -> slider.progress = if (i>=6) 0 else 4 }
                 publish()
             }
         }

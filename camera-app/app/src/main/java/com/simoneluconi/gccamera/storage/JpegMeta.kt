@@ -85,7 +85,7 @@ object JpegMeta {
             attr("gc:FilmSaturation", film.controls["saturation"])
             attr("gc:FilmWB", film.whiteBalance)
             attr("gc:FilmKelvin", film.kelvin)
-            attr("gc:FilmEngine", when (film.profile.software) { 0 -> "isp"; 5 -> "software_recipe_v1"; else -> "software_v1" })
+            attr("gc:FilmEngine", when (film.profile.software) { 0 -> "isp"; 5 -> if (film.recipe?.hasAnalogSettings == true) "software_recipe_v2" else "software_recipe_v1"; else -> "software_v1" })
             film.recipe?.let { attr("gc:FilmRecipe", it.encode()) }
             attr("gc:FilmRecipeName", film.recipeName)
             attr("gc:FilmRenderStatus", c.filmRenderStatus)

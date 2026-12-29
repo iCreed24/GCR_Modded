@@ -18,6 +18,6 @@ class GcApp : Application() {
             check(digest == "e2f02a4b5781b4f056463d0e38a147ab72c0bfd95a5cfb29a97268cb6019d173")
             NativeFilm.installLuts(bytes)
         }.onFailure { Log.e("GcFilm", "Stock LUT initialization failed", it) }.getOrDefault(false)
-        Log.i("GcFilm", "stockLutsReady=${FilmLutCatalog.ready}")
+        Log.i("GcFilm", "stockLutsReady=${FilmLutCatalog.ready} lutKernel=${runCatching { NativeFilm.lutKernel() }.getOrDefault("unavailable")}")
     }
 }

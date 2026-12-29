@@ -15,6 +15,11 @@ add_library(gccore STATIC
 )
 target_include_directories(gccore PUBLIC include)
 target_compile_options(gccore PRIVATE -Wall -Wextra -O2)
+# Diagnostic fallback if an ARM board shows regressions in the NEON path.
+option(GC_LUT_FORCE_SCALAR "Disable ARM NEON LUT interpolation" OFF)
+if(GC_LUT_FORCE_SCALAR)
+    target_compile_definitions(gccore PRIVATE GC_LUT_FORCE_SCALAR=1)
+endif()
 
 # Reading the ISP's JPEG (matchIsp) needs libjpeg(-turbo); the parent provides a `jpeg` target
 if(GCCORE_WITH_JPEG)

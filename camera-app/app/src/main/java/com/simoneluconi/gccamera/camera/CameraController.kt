@@ -85,6 +85,7 @@ class CameraController(private val listener: Listener) {
     private var filmPixels: IntArray? = null
     private var filmSavePixels: IntArray? = null
     private var filmSaving = false
+    private val previewQuality = FilmPreviewQuality()
     private var lastAnalysisMs = 0L
     private var previewMetricStart = 0L
     private var previewMetricFrames = 0
@@ -347,6 +348,7 @@ class CameraController(private val listener: Listener) {
             old.recipe.kelvin == s.recipe.kelvin &&
             appliedFilm?.look == old.filmLook) {
             if (old.recipe != s.recipe) resetPreviewMetrics()
+            if (old.recipe.base != s.recipe.base) previewQuality.reset()
             appliedFilm = appliedFilm?.copy(recipe = s.recipe, recipeId = s.recipeId, recipeName = s.recipeName)
             return@post
         }
@@ -363,6 +365,8 @@ class CameraController(private val listener: Listener) {
             val film = fill(p, settings, c)
             cam.parameters = p
             if (appliedFilm?.look != film.look) {
+                if (appliedFilm?.look?.profile != film.look.profile ||
+                    appliedFilm?.look?.recipe?.base != film.look.recipe?.base) previewQuality.reset()
                 resetPreviewMetrics()
             }
             appliedFilm = film
@@ -991,8 +995,9 @@ class CameraController(private val listener: Listener) {
         }
         if (style != 0 && previewing() && filmFramePending.compareAndSet(false, true)) {
             val start = SystemClock.uptimeMillis()
-            // Only during saves: 320x240 instead of 480x360, reducing grade/UI work.
-            val step = if (filmSaving) 3 else 2
+            // 320x240 during saves or a sustained slow LUT preview. JPEG resolution is unaffected.
+            val lut = style == 5 && FilmLutCatalog.isLut(look.recipe?.base ?: -1)
+            val step = previewQuality.step(lut, filmSaving)
             val pixels = try {
                 val reusable = if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
                     else filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
@@ -1004,19 +1009,24 @@ class CameraController(private val listener: Listener) {
                 Log.e(TAG, "film preview memory", e)
                 null
             }
+            val renderMs = SystemClock.uptimeMillis() - start
             main.post {
                 try { listener.onFilmPreview(look, step, pixels) } finally { filmFramePending.set(false) }
             }
             if (pixels != null) {
                 if (previewMetricStart == 0L) previewMetricStart = start
                 previewMetricFrames++
-                previewMetricRenderMs += SystemClock.uptimeMillis() - start
+                previewMetricRenderMs += renderMs
                 val elapsed = start - previewMetricStart
                 if (elapsed >= 2000L) {
                     Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step}")
                     previewMetricStart = start
                     previewMetricFrames = 0
                     previewMetricRenderMs = 0L
+                }
+                if (previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis())) {
+                    Log.i("GcFilm", "previewQuality=adaptive base=${look.recipe?.base} step=${previewQuality.step(lut, false)} lastRenderMs=$renderMs")
+                    resetPreviewMetrics()
                 }
             }
         }
@@ -1106,6 +1116,7 @@ class CameraController(private val listener: Listener) {
     /** Stops the poll, the frame re-arm and any zoom drive (not a capture in flight). */
     private fun stopLive() {
         resetPreviewMetrics()
+        previewQuality.reset()
         handler.removeCallbacks(poll)
         handler.removeCallbacks(rearm)
         handler.removeCallbacks(zoomStep)

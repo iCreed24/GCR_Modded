@@ -70,12 +70,19 @@ struct RecipeTransform {
     uint8_t redTone[766]{}, greenTone[766]{}, blueTone[766]{};
     int8_t noise[256]{};
     bool mono=false;
-    const uint8_t* stock=nullptr;
+    const PackedFilmLut* stock=nullptr;
+    bool stockNeutral=false;
     const BaseLut<3>* pastel=nullptr;
     const BaseLut<4>* cinema=nullptr;
 
     RecipeTransform() = default;
-    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), mono(monoBase(r.base)), stock(filmLutData(r.base)) {
+    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), mono(monoBase(r.base)), stock(filmPackedLutData(r.base)) {
+        stockNeutral=stock && r.contrast==0 && r.shadows==0 && r.highlights==0 &&
+            (mono || (r.saturation==0 && r.warmth==0 && r.tint==0));
+        if (stockNeutral) {
+            for(int v=0;v<256;++v) noise[v]=static_cast<int8_t>((v-128)*r.grain/32);
+            return;
+        }
         if (r.base==3) pastel=&baseLut<3>();
         if (r.base==4) cinema=&baseLut<4>();
         for (int v=0; v<256; ++v) {
@@ -95,9 +102,9 @@ struct RecipeTransform {
             }
         }
     }
-    template<int Base, bool Grain> inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
+    template<int Base, bool Grain, bool Preview=false> inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
         if constexpr (Base==1 || Base==2) filmPixelFast<Base>(r,g,b);
-        else if constexpr (Base==5 || Base==6) lutPixel<Base==6>(stock,r,g,b);
+        else if constexpr (Base>=5) packedLutPixel<Base==6 || Base==8,Preview>(*stock,r,g,b);
         else if constexpr (Base==3) {
             const int l=luma(r,g,b);
             r=pastel->red[l][r]; g=pastel->green[l][g]; b=pastel->blue[l][b];
@@ -111,7 +118,14 @@ struct RecipeTransform {
             h^=h>>16; h*=0x7feb352du; h^=h>>15;
             n=noise[h&255u];
         }
-        if constexpr (Base==1 || Base==2 || Base==6) {
+        if constexpr (Base==7 || Base==8) {
+            // Stock color is already finished; only apply the original grain.
+            if constexpr (Grain) {
+                r=clip(r+n);
+                if constexpr (Base==8) g=b=r;
+                else { g=clip(g+n); b=clip(b+n); }
+            }
+        } else if constexpr (Base==1 || Base==2 || Base==6) {
             if constexpr (Grain) r=g=b=clip(tone[r]+n);
             else r=g=b=tone[r];
         } else {
@@ -130,6 +144,16 @@ struct RecipeTransform {
         }
     }
 
+    template<bool Grain,class Fn> inline void dispatchStock(Fn&& fn) const {
+        if (!stock) return;
+        if (stockNeutral) {
+            if(mono) fn(std::integral_constant<int,8>{},std::bool_constant<Grain>{});
+            else fn(std::integral_constant<int,7>{},std::bool_constant<Grain>{});
+        } else {
+            if(mono) fn(std::integral_constant<int,6>{},std::bool_constant<Grain>{});
+            else fn(std::integral_constant<int,5>{},std::bool_constant<Grain>{});
+        }
+    }
     // Select base/grain once per preview frame or JPEG scanline, not per pixel.
     template<class Fn> inline void dispatch(Fn&& fn) const {
         if (recipe.grain) {
@@ -139,8 +163,7 @@ struct RecipeTransform {
                 case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<true>{}); break;
                 case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<true>{}); break;
                 case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<true>{}); break;
-                default: if (stock) { if (mono) fn(std::integral_constant<int,6>{},std::bool_constant<true>{});
-                    else fn(std::integral_constant<int,5>{},std::bool_constant<true>{}); } break;
+                default: dispatchStock<true>(fn); break;
             }
         } else {
             switch (recipe.base) {
@@ -149,8 +172,7 @@ struct RecipeTransform {
                 case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<false>{}); break;
                 case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<false>{}); break;
                 case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<false>{}); break;
-                default: if (stock) { if (mono) fn(std::integral_constant<int,6>{},std::bool_constant<false>{});
-                    else fn(std::integral_constant<int,5>{},std::bool_constant<false>{}); } break;
+                default: dispatchStock<false>(fn); break;
             }
         }
     }

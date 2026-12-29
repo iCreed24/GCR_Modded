@@ -8,6 +8,7 @@ namespace gccore {
 namespace {
 constexpr size_t lutBytes=detail::LUT_VALUES*(detail::LUT_LAST-detail::LUT_FIRST+1);
 uint8_t tables[lutBytes]{};
+detail::PackedFilmLut packedTables[detail::LUT_LAST-detail::LUT_FIRST+1]{};
 std::mutex lutLock;
 std::atomic<bool> lutReady{false};
 }
@@ -16,12 +17,27 @@ bool installFilmLuts(const uint8_t* data,size_t size) {
     std::lock_guard<std::mutex> lock(lutLock);
     if (lutReady.load(std::memory_order_acquire)) return std::memcmp(tables,data,size)==0;
     std::memcpy(tables,data,size);
+    for(int i=0;i<=detail::LUT_LAST-detail::LUT_FIRST;++i)
+        detail::packFilmLut(tables+i*detail::LUT_VALUES,packedTables[i]);
     lutReady.store(true,std::memory_order_release);
     return true;
 }
 const uint8_t* detail::filmLutData(int base) {
     return base>=LUT_FIRST && base<=LUT_LAST && lutReady.load(std::memory_order_acquire)
         ? tables+(base-LUT_FIRST)*LUT_VALUES : nullptr;
+}
+const detail::PackedFilmLut* detail::filmPackedLutData(int base) {
+    return base>=LUT_FIRST && base<=LUT_LAST && lutReady.load(std::memory_order_acquire)
+        ? packedTables+(base-LUT_FIRST) : nullptr;
+}
+const char* filmLutKernel() {
+#if defined(__ARM_NEON) && !defined(GC_LUT_FORCE_SCALAR)
+    return "neon16";
+#elif UINTPTR_MAX >= UINT64_MAX && !defined(GC_LUT_TEST_32BIT)
+    return "packed64";
+#else
+    return "packed32";
+#endif
 }
 using detail::clip;
 using detail::filmPixelFast;
@@ -54,7 +70,7 @@ template<int Step, int Style, int Base=0, bool Grain=false> static void previewF
             uint8_t r = clip((298*c+409*v+128)/256);
             uint8_t g = clip((298*c-100*u-208*v+128)/256);
             uint8_t b = clip((298*c+516*u+128)/256);
-            if constexpr (Style == 5) recipe->pixel<Base,Grain>(r,g,b,x/Step,y/Step);
+            if constexpr (Style == 5) recipe->pixel<Base,Grain,true>(r,g,b,x/Step,y/Step);
             else filmPixelFast<Style>(r, g, b);
             *output++ = 0xff000000u | (static_cast<uint32_t>(r)<<16) | (static_cast<uint32_t>(g)<<8) | b;
         }

@@ -176,6 +176,10 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_installLuts(JNIEnv* env, jclass
     env->ReleaseByteArrayElements(bytes,data,JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_simoneluconi_gccamera_camera_NativeFilm_lutKernel(JNIEnv* env, jclass) {
+    return env->NewStringUTF(gccore::filmLutKernel());
+}
 static bool readFilmRecipe(JNIEnv* env, jint style, jintArray values, gccore::FilmRecipe& recipe) {
     if (style != 5) return values == nullptr;
     if (!values || env->GetArrayLength(values) != 8) return false;

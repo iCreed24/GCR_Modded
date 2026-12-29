@@ -65,6 +65,7 @@ class CaptureTags(
     val zoomMax: Int,
     val film: FilmSelection? = null,
     val jpegQuality: Int = 95,
+    val roll: RollCapture? = null,
 ) {
     // Writer thread only. Requested profile is retained separately from outcome.
     var filmRenderStatus: String? = null
@@ -184,6 +185,25 @@ class PhotoWriter private constructor(private val context: Context) {
                 done(dngFailed)
                 SaveService.end()
             }
+        }
+    }
+
+    private val labPending=java.util.concurrent.atomic.AtomicInteger(0)
+    fun labBusy()=labPending.get()>0
+    fun runLab(work:()->Unit, done: (Boolean)->Unit) {
+        SaveService.begin(context)
+        labPending.incrementAndGet()
+        executor.execute {
+            val ok=try { work(); true } catch(e:Exception) {
+                Log.e("GcRoll","lab operation failed",e); false
+            } catch(e:LinkageError) {
+                Log.e("GcRoll","lab renderer unavailable",e); false
+            } catch(e:OutOfMemoryError) {
+                Log.e("GcRoll","lab memory limit",e); false
+            } finally {
+                SaveService.end()
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { labPending.decrementAndGet(); done(ok) }
         }
     }
 

@@ -78,6 +78,12 @@ object JpegMeta {
         attr("gc:FlashPopup", c.flashPopup?.let { if (it) "up" else "down" })
         attr("gc:ZoomStep", c.zoomStep)
         attr("gc:ZoomMax", c.zoomMax)
+        c.roll?.let { roll ->
+            attr("gc:RollId",roll.rollId)
+            attr("gc:RollName",roll.rollName)
+            attr("gc:RollCaptureId",roll.captureId)
+            if(c.film==null) attr("gc:FilmRenderStatus",c.filmRenderStatus)
+        }
         c.film?.let { film ->
             attr("gc:FilmSimulation", film.profile.id)
             attr("gc:FilmSharpness", film.controls["sharpness"])
@@ -90,6 +96,59 @@ object JpegMeta {
             attr("gc:FilmRecipeName", film.recipeName)
             attr("gc:FilmRenderStatus", c.filmRenderStatus)
         }
+    }
+
+    /** Copy capture-time EXIF and XMP from the negative, without recompressing metadata
+     * or retaining an ungraded thumbnail. Native rendering preserves dimensions. */
+    fun writeDeveloped(out: OutputStream, negative: ByteArray, graded: ByteArray) {
+        val src=parse(graded)
+        val original=parse(negative)
+        require(src.width==original.width && src.height==original.height)
+        out.write(byteArrayOf(0xff.toByte(),0xd8.toByte()))
+        var exif=false; var xmp=false
+        metadata(java.io.ByteArrayInputStream(negative)) { payload ->
+            when {
+                startsWith(payload,0,EXIF_ID) -> {out.write(segment(0xe1,payload)!!); exif=true}
+                startsWith(payload,0,XMP_ID) -> {
+                    val xml=String(payload,XMP_ID.size,payload.size-XMP_ID.size,Charsets.UTF_8)
+                    val replacement=xml.replace("gc:FilmRenderStatus=\"deferred\"","gc:FilmRenderStatus=\"applied\"")
+                    require(replacement!=xml)
+                    out.write(segment(0xe1,XMP_ID+replacement.toByteArray(Charsets.UTF_8))!!)
+                    xmp=true
+                }
+            }
+        }
+        require(exif && xmp)
+        for(r in src.keep) out.write(graded,r.first,r.last-r.first+1)
+    }
+
+    /** Read only JPEG header segments, with a strict 1 MiB header budget. */
+    private fun metadata(input:java.io.InputStream, visit:(ByteArray)->Unit) {
+        val d=java.io.DataInputStream(input)
+        require(d.readUnsignedShort()==0xffd8)
+        var total=2
+        while(total<1024*1024) {
+            require(d.readUnsignedByte()==0xff)
+            val marker=d.readUnsignedByte()
+            if(marker==0xda || marker==0xd9) return
+            val len=d.readUnsignedShort()
+            require(len>=2 && total+len+2<=1024*1024)
+            val payload=ByteArray(len-2)
+            d.readFully(payload); total+=len+2
+            if(marker==0xe1) visit(payload)
+        }
+        error("JPEG header too large")
+    }
+    fun matchesRoll(input:java.io.InputStream,captureId:String,developed:Boolean):Boolean {
+        var match=false
+        metadata(input) { payload ->
+            if(startsWith(payload,0,XMP_ID)) {
+                val xml=String(payload,XMP_ID.size,payload.size-XMP_ID.size,Charsets.UTF_8)
+                match=xml.contains("gc:RollCaptureId=\"$captureId\"") &&
+                    xml.contains("gc:FilmRenderStatus=\""+(if(developed) "applied" else "deferred")+"\"")
+            }
+        }
+        return match
     }
 
     // --- EXIF ---

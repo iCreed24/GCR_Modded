@@ -73,6 +73,7 @@ class CameraController(private val listener: Listener) {
     private var zoom = 0
     private var captureAfterFocus = false
     private var expectedFilm: FilmLook? = null
+    private var expectedSingle=false
     /** A half press came during a capture: it focuses once the preview is back. */
     private var focusAfterCapture = false
     private var closeAfterCapture = false
@@ -549,11 +550,11 @@ class CameraController(private val listener: Listener) {
     }
 
     /** Full press. While focusing, the shot waits for the focus result (focus priority). */
-    fun capture(film: FilmLook) = handler.post {
+    fun capture(film: FilmLook, singleOnly:Boolean=false) = handler.post {
         when (state) {
-            State.FOCUSING -> { expectedFilm = film; captureAfterFocus = true }
-            State.IDLE -> { expectedFilm = film; doCapture() }
-            else -> Unit
+            State.FOCUSING -> { expectedFilm = film; expectedSingle=singleOnly; captureAfterFocus = true }
+            State.IDLE -> { expectedFilm = film; expectedSingle=singleOnly; doCapture() }
+            else -> main.post(listener::onFilmCaptureNotReady)
         }
     }
 
@@ -656,9 +657,17 @@ class CameraController(private val listener: Listener) {
     private fun doCapture() {
         val cam = camera ?: return
         val wanted = expectedFilm
+        val singleOnly=expectedSingle
+        expectedSingle=false
         expectedFilm = null
         if (wanted != null && appliedFilm?.look != wanted) {
             Log.w(TAG, "capture skipped: film requested=$wanted applied=${appliedFilm?.look}")
+            main.post(listener::onFilmCaptureNotReady)
+            resumeZoom()
+            return
+        }
+        if(singleOnly && (settings.drive!="single" ||
+                runCatching { cam.parameters.get("num-snaps-per-shutter")?.toIntOrNull() ?: 1 }.getOrDefault(0)!=1)) {
             main.post(listener::onFilmCaptureNotReady)
             resumeZoom()
             return

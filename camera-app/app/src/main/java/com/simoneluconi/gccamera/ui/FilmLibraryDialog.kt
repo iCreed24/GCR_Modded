@@ -58,7 +58,7 @@ internal object FilmLibraryDialog {
                baseLabel: (Int) -> String, onSelect: (NamedFilmRecipe) -> Unit,
                onPreset: (FilmSimulation) -> Unit, onManage: (NamedFilmRecipe) -> Unit,
                onNew: () -> Unit, onImport: () -> Unit, onStock: (FilmStock)->Unit, onCopyStock: (FilmStock)->Unit,
-               browser: StockBrowserState, onBrowser:(StockBrowserState)->Unit, onInfo:(FilmStock)->Unit): Dialog {
+               browser: StockBrowserState, onBrowser:(StockBrowserState)->Unit, onInfo:(FilmStock)->Unit, onRolls:()->Unit): Dialog {
         fun dp(n: Int) = (n*activity.resources.displayMetrics.density).toInt()
         fun string(id: Int) = activity.getString(id)
         fun shape(color: Int, border: Int = edge, radius: Int = 3) = GradientDrawable().apply {
@@ -273,6 +273,7 @@ internal object FilmLibraryDialog {
             button.setOnClickListener { tab=i; refreshTabs(); renderShelf() }
             header.addView(button,LinearLayout.LayoutParams(0,dp(40),1f).apply { marginStart=dp(if(i==0) 0 else 3) })
         }
+        header.addView(action("Rolls") { dialog.dismiss(); onRolls() },LinearLayout.LayoutParams(0,dp(40),1f).apply {marginStart=dp(3)})
         category.setOnClickListener {
             val kinds=listOf<StockKind?>(null)+StockKind.entries
             PopupMenu(activity,category).apply {

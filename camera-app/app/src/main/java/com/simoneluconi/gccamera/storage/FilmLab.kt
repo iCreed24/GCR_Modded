@@ -165,6 +165,12 @@ class FilmLab(private val context:Context) {
             store.markDiscarded(f.id)
         }
     }
+    fun viewDeveloped(frame:RollFrame):Uri {
+        check(store.get(frame.rollId)?.ready==true)
+        val uri=Uri.parse(checkNotNull(frame.output))
+        check(verified(uri,frame)==frame.outputBytes && frame.outputBytes>0)
+        return uri
+    }
     fun viewNegative(frame:RollFrame):File {
         check(store.get(frame.rollId)?.ready==true && !frame.discarded)
         return negative(frame).also {check(validNegative(frame,it))}

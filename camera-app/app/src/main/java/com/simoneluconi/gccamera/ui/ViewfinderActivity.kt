@@ -71,6 +71,7 @@ import com.simoneluconi.gccamera.settings.SettingsActivity
 import com.simoneluconi.gccamera.storage.CaptureTags
 import com.simoneluconi.gccamera.storage.FilmRoll
 import com.simoneluconi.gccamera.storage.RollStore
+import com.simoneluconi.gccamera.storage.RollExport
 import com.simoneluconi.gccamera.storage.RollCapture
 import com.simoneluconi.gccamera.storage.FilmLab
 import com.simoneluconi.gccamera.storage.RollFrame
@@ -120,6 +121,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var review: ImageView
     private lateinit var filmPreview: ImageView
     private lateinit var filmButton: NegativeTabView
+    private lateinit var advanceButton: NegativeTabView
     private lateinit var filmSavingLabel: TextView
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
@@ -133,6 +135,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var recipes = RecipeLibrary()
     private var stockBrowser = StockBrowserState()
     private var pendingRecipeExport: String? = null
+    private var pendingRollExport: String? = null
     // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
     private val expireFilmPreview = Runnable {
         if (resumed && !captureHold && filmPreview.visibility == View.VISIBLE) {
@@ -229,6 +232,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (loaded.recovered) Toast.makeText(this,R.string.library_recovered,Toast.LENGTH_LONG).show()
         if (loaded.saveFailed) Toast.makeText(this,R.string.library_save_failed,Toast.LENGTH_LONG).show()
         pendingRecipeExport=savedInstanceState?.getString("pendingRecipeExport")
+        pendingRollExport=savedInstanceState?.getString("pendingRollExport")
         controller = CameraController(this)
         storage = StorageTarget(this)
         writer = PhotoWriter.get(applicationContext)
@@ -240,6 +244,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         review = findViewById(R.id.review)
         filmPreview = findViewById(R.id.film_preview)
         filmButton = findViewById(R.id.btn_film)
+        advanceButton = findViewById(R.id.btn_advance)
+        advanceButton.setOnClickListener { advanceFilm() }
         filmSavingLabel = findViewById(R.id.film_saving)
         filmButton.setOnClickListener { showFilmLibrary() }
         overlay = findViewById(R.id.overlay)
@@ -782,6 +788,19 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             if(resumed) {refreshActiveRoll();refreshRollCounter();refreshFormat()}
         }
     }
+    private fun advanceFilm() {
+        if(!rollAvailable()) {rollToast("Wait for the negative to save");return}
+        refreshActiveRoll()
+        val roll=activeRoll
+        if(rollError || roll==null || !roll.manualAdvance || roll.pending) {
+            refreshRollCounter();rollToast("Film advance unavailable");return
+        }
+        if(!roll.needsAdvance) {refreshRollCounter();return}
+        runCatching {check(rollStore.advance(roll.id))}.onSuccess {
+            advanceButton.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }.onFailure {rollToast("Advance failed")}
+        refreshActiveRoll();refreshRollCounter()
+    }
     private fun rollAvailable()=resumed && !captureHold && !rollRequested && !writer.filmBusy() && !writer.labBusy() && libraryDialog==null && recipeDialog==null && libraryActionDialog==null
     private fun rollDialog(dialog:android.app.AlertDialog) {
         libraryDialog=dialog
@@ -810,10 +829,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(roll==null) choices.add("Load 36-exposure film" to {loadRoll()})
         else {
             if(roll.pending) choices.add("Recover interrupted save" to {recoverRoll()})
-            if(roll.needsAdvance) choices.add("Advance film" to {
-                runCatching {check(rollStore.advance(roll.id))}.onFailure {rollToast("Advance failed")}
-                refreshActiveRoll();refreshRollCounter()
-            })
+            if(roll.needsAdvance) choices.add("Advance film" to {advanceFilm()})
             choices.add("Finish roll • ${roll.count}/36" to {
                 runCatching {check(rollStore.finish(roll.id))}.onSuccess {
                     refreshActiveRoll();refreshRollCounter();refreshFormat();findLastShot()
@@ -866,6 +882,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val choices=mutableListOf<Pair<String,()->Unit>>()
         if(r.ready) {
             choices.add("Browse filmstrip" to {browseRoll(id)})
+            choices.add("Contact sheet" to {showContactSheet(id)})
+            choices.add("Export roll ZIP" to {exportRoll(id,false)})
             if(rollStore.frames(id).any {!it.discarded})choices.add("Delete retained negatives" to {confirmDiscard(id)})
         } else if(r.count>0)choices.add("Develop ${r.developed}/${r.count}" to {
             labProgress="Developing ${r.name}"
@@ -881,6 +899,48 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             .setItems(choices.map{it.first}.toTypedArray()) {d,i->d.dismiss();main.post{if(rollAvailable())choices[i].second()}}
             .setNegativeButton(android.R.string.cancel,null).create()
         rollDialog(dialog)
+    }
+    private fun showContactSheet(id:String) {
+        if(!rollAvailable())return
+        var sheet:Bitmap?=null
+        rollToast("Creating contact sheet")
+        writer.runLab({sheet=RollExport(applicationContext).contactSheet(id)}) {ok->
+            val bitmap=sheet
+            if(!ok || bitmap==null || !rollAvailable()) {
+                bitmap?.recycle()
+                if(!ok)rollToast("Contact sheet unavailable")
+                return@runLab
+            }
+            val image=ImageView(this).apply {
+                scaleType=ImageView.ScaleType.FIT_CENTER
+                setImageBitmap(bitmap);adjustViewBounds=true
+                maxHeight=(resources.displayMetrics.heightPixels*.62f).toInt()
+            }
+            val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+                .setTitle("Contact sheet").setView(image)
+                .setPositiveButton("Export JPEG") {_,_->main.post{exportRoll(id,true)}}
+                .setNegativeButton("Back") {_,_->main.post{showRoll(id)}}.create()
+            rollDialog(dialog)
+            dialog.setOnDismissListener {
+                image.setImageDrawable(null);bitmap.recycle()
+                if(libraryDialog===dialog)libraryDialog=null
+            }
+        }
+    }
+    private fun exportRoll(id:String,sheet:Boolean) {
+        if(!rollAvailable())return
+        val r=rollStore.get(id)?.takeIf {it.ready} ?: return
+        val name=r.name.replace(Regex("[^a-zA-Z0-9 _-]"),"_").take(40)
+        pendingRollExport=id
+        try {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type=if(sheet)"image/jpeg" else "application/zip"
+                putExtra(Intent.EXTRA_TITLE,"${name}_${id.take(8)}"+if(sheet)"_contact.jpg" else ".zip")
+            },if(sheet)ROLL_SHEET_EXPORT else ROLL_ARCHIVE_EXPORT)
+        } catch(_:ActivityNotFoundException) {
+            pendingRollExport=null;rollToast("No file picker available")
+        }
     }
     private fun confirmDiscard(id:String) {
         if(!rollAvailable())return
@@ -1065,11 +1125,28 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putString("pendingRecipeExport",pendingRecipeExport)
+        state.putString("pendingRollExport",pendingRollExport)
         super.onSaveInstanceState(state)
     }
 
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==ROLL_SHEET_EXPORT || requestCode==ROLL_ARCHIVE_EXPORT) {
+            val id=pendingRollExport;pendingRollExport=null
+            val uri=data?.data
+            if(resultCode!=RESULT_OK || uri==null || id==null)return
+            val sheet=requestCode==ROLL_SHEET_EXPORT
+            if(writer.labBusy()) {rollToast("Lab busy; retry export");return}
+            rollToast(if(sheet)"Saving contact sheet" else "Exporting roll ZIP")
+            writer.runLab({
+                val exporter=RollExport(applicationContext)
+                if(sheet)exporter.writeSheet(id,uri) else exporter.archive(id,uri)
+            }) {ok->
+                rollToast(if(ok)"Export complete" else "Export failed; destination may be incomplete")
+                if(resumed)refreshRollCounter()
+            }
+            return
+        }
         if(requestCode!=RECIPE_IMPORT && requestCode!=RECIPE_EXPORT) return
         val exported=pendingRecipeExport
         if(requestCode==RECIPE_EXPORT) pendingRecipeExport=null
@@ -1341,6 +1418,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 rowAperture.contentRotation = a
                 rowIso.contentRotation = a
                 filmButton.contentRotation = a
+                advanceButton.contentRotation = a
                 exposureWheel.contentRotation = a
                 meter.contentRotation = a
             }
@@ -1908,6 +1986,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun refreshRollCounter() {
+        val manual=activeRoll?.takeIf {it.manualAdvance && !rollError}
+        advanceButton.visibility=if(manual!=null) View.VISIBLE else View.GONE
+        val advanceReady=manual!=null && manual.needsAdvance && !manual.pending
+        advanceButton.rollLabel="MANUAL ADVANCE"
+        advanceButton.text=when {
+            manual?.pending==true -> "SAVE PENDING"
+            advanceReady -> "ADVANCE ›"
+            else -> "READY"
+        }
+        advanceButton.isEnabled=advanceReady
+        advanceButton.alpha=if(advanceReady) 1f else .55f
+        advanceButton.contentDescription=when {
+            advanceReady -> "Advance film to next exposure"
+            manual?.pending==true -> "Negative save pending"
+            else -> "Film already advanced"
+        }
         activeRoll?.let {
             filmButton.rollLabel=if(it.needsAdvance) "ADVANCE %02d/36".format(it.count) else if(it.pending) "RECOVER ROLL" else "ROLL %02d/36".format(it.count)
             return
@@ -2159,6 +2253,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     companion object {
         private const val RECIPE_IMPORT=861
         private const val RECIPE_EXPORT=862
+        private const val ROLL_SHEET_EXPORT=863
+        private const val ROLL_ARCHIVE_EXPORT=864
         private const val TAG = "GcCamera"
         private const val EXTRA_ZOOM = "zoom"
         private const val ACTION_TEST_SHOT = "com.simoneluconi.gccamera.TEST_SHOT"

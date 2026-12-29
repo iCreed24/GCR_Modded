@@ -167,6 +167,15 @@
             android:clickable="true"
             android:focusable="true" />
 
+        <com.simoneluconi.gccamera.ui.widget.NegativeTabView
+            android:id="@+id/btn_advance"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="3dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
         <!-- Compact exposure readout bank and shared detented adjustment wheel. -->
         <com.simoneluconi.gccamera.ui.widget.ValueRowView
             android:id="@+id/row_shutter"

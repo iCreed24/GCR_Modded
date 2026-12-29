@@ -1,0 +1,133 @@
+package com.simoneluconi.gccamera.storage
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** Only finished, fully developed rolls are eligible. Serial lab worker; original files are read-only. */
+class RollExport(private val context: Context) {
+    private val store=RollStore.get(context)
+    private val lab=FilmLab(context)
+    private val resolver=context.contentResolver
+
+    private fun finished(id:String):Pair<FilmRoll,List<RollFrame>> {
+        val roll=checkNotNull(store.get(id))
+        check(roll.ready)
+        val frames=store.frames(id)
+        check(frames.size==roll.count && frames.all {it.committed && it.output!=null})
+        return roll to frames
+    }
+    private fun open(uri:Uri):InputStream=checkNotNull(resolver.openInputStream(uri))
+    private fun thumb(uri:Uri):Bitmap {
+        val orientation=open(uri).use {ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)}
+        val bounds=BitmapFactory.Options().apply {inJustDecodeBounds=true}
+        open(uri).use {BitmapFactory.decodeStream(it,null,bounds)}
+        check(bounds.outWidth>0 && bounds.outHeight>0)
+        var sample=1
+        while(maxOf(bounds.outWidth,bounds.outHeight)/sample>480)sample*=2
+        val bmp=checkNotNull(open(uri).use {BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply {
+            inSampleSize=sample;inPreferredConfig=Bitmap.Config.RGB_565
+        })})
+        val matrix=Matrix()
+        when(orientation) {
+            2->matrix.setScale(-1f,1f);3->matrix.setRotate(180f);4->matrix.setScale(1f,-1f)
+            5->{matrix.setRotate(90f);matrix.postScale(-1f,1f)}
+            6->matrix.setRotate(90f)
+            7->{matrix.setRotate(-90f);matrix.postScale(-1f,1f)}
+            8->matrix.setRotate(-90f)
+        }
+        if(matrix.isIdentity)return bmp
+        return try {Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,matrix,true).also {if(it!==bmp)bmp.recycle()}}
+        catch(t:Throwable) {bmp.recycle();throw t}
+    }
+    /** A maximum 1200x1108 sheet and one sampled thumbnail, never 36 full bitmaps. */
+    fun contactSheet(id:String):Bitmap {
+        val (roll,frames)=finished(id)
+        val cols=6;val cellW=192;val cellH=166;val margin=24;val head=88
+        val rows=(frames.size+cols-1)/cols
+        val sheet=Bitmap.createBitmap(cols*cellW+margin*2,head+rows*cellH+margin,Bitmap.Config.ARGB_8888)
+        try {
+            val c=Canvas(sheet);c.drawColor(0xff191610.toInt())
+            val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {color=0xffefdfbf.toInt();textSize=28f}
+            val date=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(roll.startedAt))
+            c.drawText(roll.name,margin.toFloat(),36f,p)
+            p.textSize=20f
+            c.drawText("${roll.loadedFilm}   •   $date   •   ${frames.size}/36",margin.toFloat(),64f,p)
+            p.textSize=17f
+            for((i,frame) in frames.withIndex()) {
+                val x=margin+(i%cols)*cellW;val y=head+(i/cols)*cellH
+                val b=thumb(lab.viewDeveloped(frame))
+                try {
+                    val scale=minOf((cellW-12f)/b.width,132f/b.height)
+                    val w=b.width*scale;val h=b.height*scale
+                    val left=x+(cellW-w)/2;val top=y+(132-h)/2
+                    c.drawBitmap(b,null,RectF(left,top,left+w,top+h),p)
+                } finally {b.recycle()}
+                c.drawText("%02d".format(Locale.US,frame.number),x+6f,y+153f,p)
+            }
+            return sheet
+        } catch(t:Throwable) {sheet.recycle();throw t}
+    }
+    fun writeSheet(id:String,uri:Uri) {
+        val sheet=contactSheet(id)
+        try {checkNotNull(resolver.openOutputStream(uri,"w")).use {check(sheet.compress(Bitmap.CompressFormat.JPEG,95,it))}}
+        finally {sheet.recycle()}
+        android.util.Log.i("GcRoll","contact sheet exported roll=$id")
+    }
+    /** ZIP is portable photography backup, not an app-database restore format. Manifest last. */
+    fun archive(id:String,uri:Uri) {
+        val (roll,frames)=finished(id)
+        // Preflight every source before creating the ZIP. Missing or corrupt media is not skipped.
+        val sources=frames.map { f -> Triple(f,lab.viewDeveloped(f),if(f.discarded)null else lab.viewNegative(f)) }
+        val manifest=JSONObject().apply {
+            put("format","gc2-roll-export-1");put("id",roll.id);put("name",roll.name)
+            put("stock",roll.loadedFilm);put("profile",roll.profile);put("recipe",roll.recipe ?: JSONObject.NULL)
+            put("recipeId",roll.recipeId ?: JSONObject.NULL);put("startedAt",roll.startedAt);put("finishedAt",checkNotNull(roll.finishedAt))
+            put("manualAdvance",roll.manualAdvance)
+        }
+        val entries=JSONArray()
+        ZipOutputStream(checkNotNull(resolver.openOutputStream(uri,"w")).buffered()).use { zip ->
+            // JPEGs are already compressed; avoid redundant CPU work.
+            zip.setLevel(0)
+            fun add(name:String,stream:InputStream,expected:Long) {
+                stream.use {
+                    zip.putNextEntry(ZipEntry(name))
+                    check(it.copyTo(zip,65536)==expected)
+                    zip.closeEntry()
+                }
+            }
+            for((f,developed,negative) in sources) {
+                val basename="%02d.jpg".format(Locale.US,f.number)
+                val photoPath="developed/$basename";val negativePath=if(negative!=null)"negatives/$basename" else null
+                add(photoPath,open(developed),f.outputBytes)
+                if(negative!=null) add(checkNotNull(negativePath),negative.inputStream(),f.bytes)
+                entries.put(JSONObject().apply {
+                    put("frame",f.number);put("captureId",f.id);put("takenAt",f.takenAt)
+                    put("style",f.style);put("recipe",f.recipe ?: JSONObject.NULL);put("quality",f.quality)
+                    put("developed",photoPath);put("developedBytes",f.outputBytes)
+                    put("negative",negativePath ?: JSONObject.NULL);put("negativeBytes",if(negative!=null)f.bytes else 0)
+                })
+            }
+            manifest.put("frames",entries)
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        android.util.Log.i("GcRoll","roll ZIP exported roll=$id frames=${frames.size}")
+    }
+}

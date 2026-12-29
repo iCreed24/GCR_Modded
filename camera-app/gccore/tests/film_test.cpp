@@ -47,6 +47,7 @@ int main() {
     assert(filmJpeg(input,size,1,95,&out,&len) && len>65536);
     jpeg_decompress_struct d{}; jpeg_error_mgr de{}; d.err=jpeg_std_error(&de);
     jpeg_create_decompress(&d); jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components == 1); // v1.2 writes a real grayscale JPEG
     d.out_color_space=JCS_RGB; jpeg_start_decompress(&d);
     assert(d.output_width==4608 && d.output_height==3456);
     while(d.output_scanline<d.output_height) {
@@ -55,6 +56,11 @@ int main() {
     }
     jpeg_finish_decompress(&d); jpeg_destroy_decompress(&d);
     free(out); out=nullptr;
+    assert(filmJpeg(input,size,4,95,&out,&len));
+    d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+    jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+    assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
+    jpeg_destroy_decompress(&d); free(out); out=nullptr;
     assert(!filmJpeg(input,size/2,1,95,&out,&len));
     assert(out==nullptr && len==0);
     free(input);

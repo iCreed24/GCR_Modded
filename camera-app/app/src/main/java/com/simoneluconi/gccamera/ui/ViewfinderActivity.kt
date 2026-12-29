@@ -95,6 +95,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var review: ImageView
     private lateinit var filmPreview: ImageView
     private lateinit var filmButton: TextView
+    private lateinit var filmSavingLabel: TextView
+    private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
     private val expireFilmPreview = Runnable { filmPreview.visibility = View.GONE }
     private lateinit var overlay: ViewfinderOverlayView
@@ -179,6 +181,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         review = findViewById(R.id.review)
         filmPreview = findViewById(R.id.film_preview)
         filmButton = findViewById(R.id.btn_film)
+        filmSavingLabel = findViewById(R.id.film_saving)
         filmButton.setOnClickListener { showFilmLibrary() }
         overlay = findViewById(R.id.overlay)
         hud = findViewById(R.id.hud)
@@ -304,6 +307,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         reopenTried = false
         pokeAutoOff()
         applyDisplayPrefs()
+        refreshFilmSaving()
         // The settings screen may have changed these
         shot = shot.copy(jpegQuality = prefs.jpegQuality, raw = prefs.raw, afLamp = prefs.afLamp)
         refreshFormat()
@@ -474,12 +478,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             captureHold = true
             SaveService.begin(applicationContext)
         }
+        refreshFilmSaving()
     }
 
     override fun onCaptureEnd() {
         if (!captureHold) return
         captureHold = false
         SaveService.end()
+        refreshFilmSaving()
     }
 
     override fun onRawSkipped() {
@@ -540,7 +546,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (pixels.size != w * h) return
         val bitmap = filmBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmBitmap = it }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-        filmPreview.setImageBitmap(bitmap)
+        if (filmPreview.drawable == null) filmPreview.setImageBitmap(bitmap)
+        else filmPreview.invalidate()
         filmPreview.visibility = View.VISIBLE
         main.removeCallbacks(expireFilmPreview)
         main.postDelayed(expireFilmPreview, 700)
@@ -549,7 +556,21 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun requestCapture() {
         if (writer.filmBusy()) {
             Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
-        } else controller.capture()
+        } else controller.capture(shot.film)
+    }
+
+    override fun onFilmCaptureNotReady() {
+        if (!halfPressed) overlay.af = Af.NONE
+        Toast.makeText(this, R.string.toast_film_not_ready, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshFilmSaving() {
+        val busy = writer.filmBusy() || (captureHold && shot.film.software != 0)
+        filmSavingLabel.visibility = if (busy) View.VISIBLE else View.GONE
+        if (busy != filmSaveShown) {
+            filmSaveShown = busy
+            controller.setFilmSaving(busy)
+        }
     }
 
     private fun clearFilmPreview() {
@@ -1283,8 +1304,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 // A failed JPEG has had its own toast
                 if (dngFailed && jpegOk) Toast.makeText(app, R.string.toast_dng_failed, Toast.LENGTH_SHORT).show()
                 if (raw != null && resumed) refreshStorage()
+                refreshFilmSaving()
             }
         }
+        refreshFilmSaving()
     }
 
     /** RAW is set in Settings → Image; the status bar shows the format. */
@@ -1375,6 +1398,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun openLastShot() {
+        if (writer.filmBusy() || (captureHold && shot.film.software != 0)) {
+            Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
         val uri = lastShot ?: return
         val show = Intent(MediaStore.ACTION_REVIEW)
             .setDataAndType(uri, "image/jpeg")

@@ -133,12 +133,18 @@ class PhotoWriter private constructor(private val context: Context) {
                 val style = meta.capture.film?.profile?.software ?: 0
                 val rendered = if (style != 0) {
                     val start = android.os.SystemClock.elapsedRealtime()
+                    // Background scheduling may contribute to GC2 render latency. Temporarily use
+                    // a normal-but-slightly-lower priority for the user-requested render.
+                    val oldPriority = Process.getThreadPriority(Process.myTid())
                     val result = try {
+                        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2) }
                         NativeFilm.jpeg(jpeg, style, meta.capture.jpegQuality.coerceIn(1, 100))
                     } catch (e: LinkageError) {
                         Log.e(TAG, "film render unavailable", e); null
                     } catch (e: OutOfMemoryError) {
                         Log.e(TAG, "film render memory", e); null
+                    } finally {
+                        runCatching { Process.setThreadPriority(oldPriority) }
                     }
                     meta.capture.filmRenderStatus = if (result != null) "applied" else "failed_original_saved"
                     Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus}")
@@ -147,7 +153,9 @@ class PhotoWriter private constructor(private val context: Context) {
                     }
                     result ?: jpeg
                 } else jpeg
+                val writeStart = android.os.SystemClock.elapsedRealtime()
                 val uri = writeJpeg(target, folder, "$baseName.jpg", rendered, meta)
+                if (software) Log.i("GcFilm", "save name=$baseName.jpg ms=${android.os.SystemClock.elapsedRealtime()-writeStart} bytes=${rendered.size} published=${uri != null}")
                 jpegReported = true
                 jpegSaved(uri)
                 if (raw != null && layout != null) {

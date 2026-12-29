@@ -148,4 +148,6 @@
     <string name="film_cinema_soft">Cinema soft</string>
     <string name="toast_film_render_failed">Elaborazione pellicola non riuscita; JPEG originale salvato</string>
     <string name="toast_film_busy">Salvataggio del JPEG precedente in corso</string>
+    <string name="film_developing">Sviluppo foto…</string>
+    <string name="toast_film_not_ready">Pellicola non pronta; premere di nuovo lo scatto</string>
 </resources>

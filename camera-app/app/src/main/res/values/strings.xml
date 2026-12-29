@@ -179,4 +179,6 @@
     <string name="film_cinema_soft">Cinema Soft</string>
     <string name="toast_film_render_failed">Film processing failed; original JPEG saved</string>
     <string name="toast_film_busy">Previous film JPEG is still saving</string>
+    <string name="film_developing">Developing photo…</string>
+    <string name="toast_film_not_ready">Film not ready; press shutter again</string>
 </resources>

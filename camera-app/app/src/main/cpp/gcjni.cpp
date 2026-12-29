@@ -165,23 +165,24 @@ Java_com_simoneluconi_gccamera_raw_NativeDng_write(JNIEnv* env, jclass, jbyteArr
 #include "gccore/film.h"
 #include <cstdlib>
 #include <limits>
-#include <vector>
 
-extern "C" JNIEXPORT jintArray JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style) {
-    if (!input || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || !gccore::validFilm(style)) return nullptr;
-    try {
-        std::vector<uint32_t> out(static_cast<size_t>(w)*h/4);
-        const auto size = env->GetArrayLength(input);
-        jbyte* data = env->GetByteArrayElements(input, nullptr);
-        if (!data) return nullptr;
-        const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, out.data(), out.size());
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray pixels) {
+    if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || !gccore::validFilm(style)) return JNI_FALSE;
+    const auto size = env->GetArrayLength(input);
+    const auto count = env->GetArrayLength(pixels);
+    if (count < static_cast<jlong>(w)*h/4 || size < static_cast<jlong>(w)*h*3/2) return JNI_FALSE;
+    jbyte* data = env->GetByteArrayElements(input, nullptr);
+    if (!data) return JNI_FALSE;
+    jint* out = env->GetIntArrayElements(pixels, nullptr);
+    if (!out) {
         env->ReleaseByteArrayElements(input, data, JNI_ABORT);
-        if (!ok) return nullptr;
-        jintArray result = env->NewIntArray(static_cast<jsize>(out.size()));
-        if (result) env->SetIntArrayRegion(result, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jint*>(out.data()));
-        return result;
-    } catch (...) { return nullptr; }
+        return JNI_FALSE;
+    }
+    const bool ok = gccore::filmPreview(reinterpret_cast<uint8_t*>(data), size, w, h, style, reinterpret_cast<uint32_t*>(out), count);
+    env->ReleaseIntArrayElements(pixels, out, ok ? 0 : JNI_ABORT);
+    env->ReleaseByteArrayElements(input, data, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL

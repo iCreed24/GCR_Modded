@@ -52,6 +52,7 @@ class CameraController(private val listener: Listener) {
         /** A new histogram is ready; fetch it with [copyHistogram]. */
         fun onHistogram()
         fun onFilmPreview(style: Int, pixels: IntArray?)
+        fun onFilmCaptureNotReady()
     }
 
     /** PAUSED: open with the lens out but no preview, waiting to resume or to be released. */
@@ -71,6 +72,7 @@ class CameraController(private val listener: Listener) {
     private var captureJpegQuality = 95
     private var zoom = 0
     private var captureAfterFocus = false
+    private var expectedFilm: FilmSimulation? = null
     /** A half press came during a capture: it focuses once the preview is back. */
     private var focusAfterCapture = false
     private var closeAfterCapture = false
@@ -80,6 +82,14 @@ class CameraController(private val listener: Listener) {
     private var quitAfterRelease = false
     private var framesEnabled = true
     private val filmFramePending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var filmPixels: IntArray? = null
+    private var filmSaving = false
+    private var lastAnalysisMs = 0L
+    private var previewMetricStart = 0L
+    private var previewMetricFrames = 0
+    private var previewMetricRenderMs = 0L
+
+    fun setFilmSaving(saving: Boolean) = handler.post { filmSaving = saving }
     private var frameBuffer: ByteArray? = null
     /** The frame buffer is in the JNI's queue (Camera1 keeps it there across stopPreview). */
     private var frameArmed = false
@@ -183,6 +193,7 @@ class CameraController(private val listener: Listener) {
             }
         }
         captureAfterFocus = false
+        expectedFilm = null
         if (state != State.PAUSED) {
             try {
                 cam.setPreviewCallbackWithBuffer(null)
@@ -288,6 +299,9 @@ class CameraController(private val listener: Listener) {
             val p = cam.parameters
             val film = fill(p, settings, c)
             cam.parameters = p
+            if (appliedFilm?.profile != film.profile) {
+                previewMetricStart = 0L; previewMetricFrames = 0; previewMetricRenderMs = 0L
+            }
             appliedFilm = film
         } catch (e: RuntimeException) {
             Log.w(TAG, "setParameters rejected", e)
@@ -447,10 +461,10 @@ class CameraController(private val listener: Listener) {
     }
 
     /** Full press. While focusing, the shot waits for the focus result (focus priority). */
-    fun capture() = handler.post {
+    fun capture(film: FilmSimulation) = handler.post {
         when (state) {
-            State.FOCUSING -> captureAfterFocus = true
-            State.IDLE -> doCapture()
+            State.FOCUSING -> { expectedFilm = film; captureAfterFocus = true }
+            State.IDLE -> { expectedFilm = film; doCapture() }
             else -> Unit
         }
     }
@@ -553,6 +567,14 @@ class CameraController(private val listener: Listener) {
 
     private fun doCapture() {
         val cam = camera ?: return
+        val wanted = expectedFilm
+        expectedFilm = null
+        if (wanted != null && appliedFilm?.profile != wanted) {
+            Log.w(TAG, "capture skipped: film requested=$wanted applied=${appliedFilm?.profile}")
+            main.post(listener::onFilmCaptureNotReady)
+            resumeZoom()
+            return
+        }
         // Freeze the recipe for all frames of this shutter press; later UI changes do not
         // relabel pictures that are still being delivered.
         captureFilm = appliedFilm
@@ -877,8 +899,8 @@ class CameraController(private val listener: Listener) {
         }
     }
 
-    // One buffer, handed back to the HAL only every FRAME_MS: a few histograms per second,
-    // and no binder copy for the frames in between
+    // One callback buffer. Hardware-only profiles retain the low-rate histogram callback;
+    // software preview uses a faster, bounded cadence and yields between frames.
     private val rearm = Runnable {
         val cam = camera ?: return@Runnable
         if (framesEnabled && previewing() && !frameArmed) {
@@ -891,12 +913,21 @@ class CameraController(private val listener: Listener) {
 
     private val frameCallback = Camera.PreviewCallback { data, _ ->
         frameArmed = false
-        if (data == null) return@PreviewCallback
-        analyse(data)
         val style = appliedFilm?.profile?.software ?: 0
+        if (data == null || data.size < PREVIEW_W * PREVIEW_H * 3 / 2) {
+            handler.postDelayed(rearm, FRAME_MS)
+            return@PreviewCallback
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAnalysisMs >= FRAME_MS) {
+            analyse(data)
+            lastAnalysisMs = now
+        }
         if (style != 0 && previewing() && filmFramePending.compareAndSet(false, true)) {
+            val start = SystemClock.uptimeMillis()
             val pixels = try {
-                NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style)
+                val reusable = filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
+                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, it) }
             } catch (e: LinkageError) {
                 Log.e(TAG, "film preview unavailable", e)
                 null
@@ -907,8 +938,23 @@ class CameraController(private val listener: Listener) {
             main.post {
                 try { listener.onFilmPreview(style, pixels) } finally { filmFramePending.set(false) }
             }
+            if (pixels != null) {
+                if (previewMetricStart == 0L) previewMetricStart = start
+                previewMetricFrames++
+                previewMetricRenderMs += SystemClock.uptimeMillis() - start
+                val elapsed = start - previewMetricStart
+                if (elapsed >= 2000L) {
+                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving")
+                    previewMetricStart = start
+                    previewMetricFrames = 0
+                    previewMetricRenderMs = 0L
+                }
+            }
         }
-        handler.postDelayed(rearm, if (style != 0) 100L else FRAME_MS)
+        // Back-pressure: only one pending bitmap. Allow the hardware to pace the frames;
+        // throttle while the JPEG writer is busy to leave processing headroom.
+        val period = if (style == 0) FRAME_MS else if (filmSaving) 85L else 40L
+        handler.postDelayed(rearm, (period - (SystemClock.uptimeMillis() - now)).coerceAtLeast(8L))
     }
 
     /** Histogram of the Y plane, sampled every 8th pixel, plus a centre-weighted mean. */
@@ -1004,6 +1050,7 @@ class CameraController(private val listener: Listener) {
         handler.removeCallbacks(bracketTimeout)
         handler.removeCallbacks(releaseLater)
         captureAfterFocus = false
+        expectedFilm = null
         resumeAfterCapture = null
         pendingRaw = null
         appliedFilm = null

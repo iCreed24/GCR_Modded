@@ -1,4 +1,5 @@
 #include "gccore/film.h"
+#include "film_fast.h"
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
@@ -78,16 +79,38 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     j->enc.dest = &j->dest;
     j->enc.image_width = j->dec.output_width;
     j->enc.image_height = j->dec.output_height;
-    j->enc.input_components = 3;
-    j->enc.in_color_space = JCS_RGB;
+    const bool mono = style <= 2;
+    // The RGB-to-monochrome weighting is unchanged. Encode only one channel for B&W:
+    // libjpeg no longer computes/stores two near-zero chroma planes.
+    j->enc.input_components = mono ? 1 : 3;
+    j->enc.in_color_space = mono ? JCS_GRAYSCALE : JCS_RGB;
     jpeg_set_defaults(&j->enc);
     jpeg_set_quality(&j->enc, quality, TRUE);
     jpeg_start_compress(&j->enc, TRUE);
     JSAMPARRAY row = (*j->dec.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&j->dec), JPOOL_IMAGE, j->dec.output_width*3, 1);
     while (j->dec.output_scanline < j->dec.output_height) {
         if (jpeg_read_scanlines(&j->dec, row, 1) != 1) { delete j; return false; }
-        for (JDIMENSION x=0; x<j->dec.output_width; ++x)
-            filmPixel(style, row[0][3*x], row[0][3*x+1], row[0][3*x+2]);
+        auto* rgb = row[0];
+        const auto width = j->dec.output_width;
+        if (style == 1) {
+            for (JDIMENSION x=0; x<width; ++x) {
+                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                detail::filmPixelFast<1>(r,g,b);
+                rgb[x]=r;
+            }
+        } else if (style == 2) {
+            for (JDIMENSION x=0; x<width; ++x) {
+                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                detail::filmPixelFast<2>(r,g,b);
+                rgb[x]=r;
+            }
+        } else if (style == 3) {
+            for (JDIMENSION x=0; x<width; ++x)
+                detail::filmPixelFast<3>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
+        } else {
+            for (JDIMENSION x=0; x<width; ++x)
+                detail::filmPixelFast<4>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
+        }
         if (jpeg_write_scanlines(&j->enc, row, 1) != 1) { delete j; return false; }
     }
     jpeg_finish_decompress(&j->dec);

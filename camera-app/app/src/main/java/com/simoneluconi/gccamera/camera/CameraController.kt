@@ -41,6 +41,8 @@ class CameraController(private val listener: Listener) {
         fun onPictureTaken(jpeg: ByteArray, raw: ByteArray?, info: ShotInfo, frame: FrameInfo)
         /** The shot produced no picture at all. */
         fun onCaptureFailed()
+        /** A requested film change was rejected by Camera1. */
+        fun onFilmApplyFailed(requested: FilmSimulation, previous: FilmSimulation)
         /** RAW is on, but this shot is JPEG only: no free buffer for the frame. */
         fun onRawSkipped()
         /** The capture that [onCaptureStart] announced is over, delivered or not (after its pictures). */
@@ -63,6 +65,8 @@ class CameraController(private val listener: Listener) {
     private var caps: CameraCaps? = null
     private var state = State.CLOSED
     private var settings = ShotSettings()
+    private var appliedFilm: FilmSelection? = null
+    private var captureFilm: FilmSelection? = null
     private var zoom = 0
     private var captureAfterFocus = false
     /** A half press came during a capture: it focuses once the preview is back. */
@@ -113,9 +117,10 @@ class CameraController(private val listener: Listener) {
             p.setPreviewSize(PREVIEW_W, PREVIEW_H)
             p.previewFormat = android.graphics.ImageFormat.NV21
             zoom = zoomLevel.coerceIn(0, c.maxZoom)
-            fill(p, s, c)
+            val film = fill(p, s, c)
             if (c.maxZoom > 0) p.zoom = zoom
             cam.parameters = p
+            appliedFilm = film
             cam.enableShutterSound(shutterSound)
             cam.setErrorCallback(errorCallback)
             cam.setPreviewDisplay(holder)
@@ -215,8 +220,9 @@ class CameraController(private val listener: Listener) {
         val c = caps ?: return
         try {
             val p = cam.parameters
-            fill(p, s, c)
+            val film = fill(p, s, c)
             cam.parameters = p
+            appliedFilm = film
             cam.enableShutterSound(shutterSound)
             cam.setPreviewDisplay(holder)
             cam.startPreview()
@@ -277,10 +283,14 @@ class CameraController(private val listener: Listener) {
         val c = caps ?: return
         try {
             val p = cam.parameters
-            fill(p, settings, c)
+            val film = fill(p, settings, c)
             cam.parameters = p
+            appliedFilm = film
         } catch (e: RuntimeException) {
             Log.w(TAG, "setParameters rejected", e)
+            val requested = settings.film
+            val previous = appliedFilm?.profile ?: FilmSimulation.STANDARD
+            if (previous != requested) main.post { listener.onFilmApplyFailed(requested, previous) }
         }
     }
 
@@ -540,6 +550,9 @@ class CameraController(private val listener: Listener) {
 
     private fun doCapture() {
         val cam = camera ?: return
+        // Freeze the recipe for all frames of this shutter press; later UI changes do not
+        // relabel pictures that are still being delivered.
+        captureFilm = appliedFilm
         state = State.CAPTURING
         dropPendingRaw()
         frameIndex = 0
@@ -682,7 +695,7 @@ class CameraController(private val listener: Listener) {
         } catch (_: RuntimeException) {
             ShotInfo(null, null, null, null, null, null, null)
         }
-        val frame = FrameInfo(index, frameCount, frameEv)
+        val frame = FrameInfo(index, frameCount, frameEv, captureFilm)
         frameIndex++
         val raw = pendingRaw
         pendingRaw = null
@@ -917,7 +930,7 @@ class CameraController(private val listener: Listener) {
 
     private val histogramReady = Runnable { listener.onHistogram() }
 
-    private fun fill(p: Camera.Parameters, s: ShotSettings, c: CameraCaps) {
+    private fun fill(p: Camera.Parameters, s: ShotSettings, c: CameraCaps): FilmSelection {
         if (c.pasmModes.size > 1) {
             // The HAL sends the values before the mode, because the mode switch writes them
             if (c.shutterSpeeds.contains(s.shutter)) p.set("shutter-speed", s.shutter)
@@ -930,7 +943,10 @@ class CameraController(private val listener: Listener) {
         p.exposureCompensation = if (s.pasm.userEv) s.ev.coerceIn(c.evMin, c.evMax) else 0
         if (s.flash in c.flashModes) p.flashMode = s.flash
         if (s.focus in c.focusModes) p.focusMode = s.focus
-        if (s.whiteBalance in c.whiteBalances) p.whiteBalance = s.whiteBalance
+        val film = c.films.resolve(s.film, s.whiteBalance)
+        film.controls.forEach { (key, value) -> p.set(key, value) }
+        film.kelvin?.let { p.set("wb-kelvin", it) }
+        film.whiteBalance?.let { p.whiteBalance = it }
         if (s.metering in c.meteringModes) p.set("metering", s.metering)
         if (c.hasOis) p.set("image-stabilization", if (s.ois) "on" else "off")
         c.pictureSizeFor(s.aspect)?.let { (w, h) -> p.setPictureSize(w, h) }
@@ -950,6 +966,7 @@ class CameraController(private val listener: Listener) {
             c.bracketEvs.firstOrNull { it.toDoubleOrNull() == ev }?.let { p.set("bracket-ev", it) }
         }
         // The zoom is not touched here: getParameters() already carries the lens position
+        return film
     }
 
     /** Stops the poll, the frame re-arm and any zoom drive (not a capture in flight). */
@@ -970,6 +987,8 @@ class CameraController(private val listener: Listener) {
         captureAfterFocus = false
         resumeAfterCapture = null
         pendingRaw = null
+        appliedFilm = null
+        captureFilm = null
         stopTimerLed()
         timerLedOn = false
         val cam = camera

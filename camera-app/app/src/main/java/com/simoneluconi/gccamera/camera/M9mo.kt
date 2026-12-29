@@ -63,6 +63,10 @@ class CameraCaps(p: Camera.Parameters) {
     val flashModes: List<String> = p.supportedFlashModes ?: emptyList()
     val focusModes: List<String> = p.supportedFocusModes ?: emptyList()
     val whiteBalances: List<String> = p.supportedWhiteBalance ?: emptyList()
+    val films = FilmCapabilities(
+        listOf("sharpness", "contrast", "saturation").associateWith { p.list("$it-values").toSet() },
+        whiteBalances.toSet(), p.int("wb-kelvin-min"), p.int("wb-kelvin-max"), p.int("wb-kelvin-step"),
+    )
     /** Empty until the HAL exposes the ISP's metering modes. */
     val meteringModes: List<String> = p.list("metering-values")
     val hasOis = p.list("image-stabilization-values").contains("on")
@@ -167,6 +171,7 @@ data class ShotSettings(
     val flash: String = Camera.Parameters.FLASH_MODE_OFF,
     val focus: String = Camera.Parameters.FOCUS_MODE_AUTO,
     val whiteBalance: String = Camera.Parameters.WHITE_BALANCE_AUTO,
+    val film: FilmSimulation = FilmSimulation.STANDARD,
     val metering: String = "center",
     val ois: Boolean = true,
     val aspect: String = "4:3",
@@ -227,7 +232,7 @@ data class ShotInfo(
 }
 
 /** Where a JPEG sits in a bracket sequence; a single shot is frame 0 of 1. */
-data class FrameInfo(val index: Int, val count: Int, val ev: String?) {
+data class FrameInfo(val index: Int, val count: Int, val ev: String?, val film: FilmSelection? = null) {
     companion object {
         val SINGLE = FrameInfo(0, 1, null)
     }

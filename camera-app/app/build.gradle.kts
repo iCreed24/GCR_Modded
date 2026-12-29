@@ -13,6 +13,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["cameraAppLabel"] = "@string/app_name"
         ndk { abiFilters += "armeabi-v7a" }
     }
 
@@ -32,6 +33,14 @@ android {
             // Sideloaded on the user's own camera, so the debug key is enough for now
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Safe side-by-side trial: does not need the upstream APK signing key.
+        create("filmTrial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".films"
+            versionNameSuffix = "-films-v1"
+            matchingFallbacks += listOf("release")
+            manifestPlaceholders["cameraAppLabel"] = "GC Camera Films"
+        }
     }
 
     compileOptions {
@@ -47,4 +56,5 @@ dependencies {
     implementation(libs.material)
     // Lens, ISO and GPS tags the framework ExifInterface lacks; used only on the writer thread
     implementation(libs.exifinterface)
+    testImplementation(libs.junit)
 }

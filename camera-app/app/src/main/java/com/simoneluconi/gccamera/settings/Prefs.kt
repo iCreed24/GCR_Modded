@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.SharedPreferences
 import com.simoneluconi.gccamera.camera.CameraModel
+import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotSettings
 
@@ -16,7 +17,8 @@ class Prefs(private val context: Context) {
         context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
 
     val saveToInternal get() = sp.getString(STORAGE_LOCATION, "sd") == "internal"
-    val folderName get() = sp.getString(FOLDER_NAME, null)?.trim()?.ifEmpty { null } ?: CameraModel.shortName
+    val folderName get() = sp.getString(FOLDER_NAME, null)?.trim()?.ifEmpty { null }
+        ?: if (context.packageName.endsWith(".films")) CameraModel.shortName + "_FILM" else CameraModel.shortName
     val geotag get() = sp.getBoolean(GEOTAG, false)
     val geotagMaxAgeMs get() = (sp.getString(GEOTAG_MAX_AGE, "5")?.toLongOrNull() ?: 5L) * 60_000L
     val jpegQuality get() = sp.getString(JPEG_QUALITY, "95")?.toIntOrNull() ?: 95
@@ -81,6 +83,7 @@ class Prefs(private val context: Context) {
             flash = sp.getString(S_FLASH, d.flash)!!,
             focus = sp.getString(S_FOCUS, d.focus)!!,
             whiteBalance = sp.getString(S_WB, d.whiteBalance)!!,
+            film = FilmSimulation.of(sp.getString(S_FILM, null)),
             metering = sp.getString(S_METERING, d.metering)!!,
             ois = sp.getBoolean(S_OIS, d.ois),
             aspect = sp.getString(S_ASPECT, d.aspect)!!,
@@ -109,6 +112,7 @@ class Prefs(private val context: Context) {
             .putString(S_FLASH, s.flash)
             .putString(S_FOCUS, s.focus)
             .putString(S_WB, s.whiteBalance)
+            .putString(S_FILM, s.film.id)
             .putString(S_METERING, s.metering)
             .putBoolean(S_OIS, s.ois)
             .putString(S_ASPECT, s.aspect)
@@ -172,6 +176,7 @@ class Prefs(private val context: Context) {
         private const val S_FLASH = "s_flash"
         private const val S_FOCUS = "s_focus"
         private const val S_WB = "s_wb"
+        private const val S_FILM = "s_film"
         private const val S_METERING = "s_metering"
         private const val S_OIS = "s_ois"
         private const val S_ASPECT = "s_aspect"

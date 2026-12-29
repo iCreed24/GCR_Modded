@@ -49,6 +49,7 @@ import com.simoneluconi.gccamera.camera.CameraCaps
 import com.simoneluconi.gccamera.camera.CameraController
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FrameInfo
+import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.LiveStatus
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotInfo
@@ -493,6 +494,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
+    override fun onFilmApplyFailed(requested: FilmSimulation, previous: FilmSimulation) {
+        if (shot.film == requested) setShot(shot.copy(film = previous))
+        Toast.makeText(this, R.string.toast_film_rejected, Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCaptureFailed() {
         if (!halfPressed) overlay.af = Af.NONE
         Toast.makeText(this, R.string.toast_capture_failed, Toast.LENGTH_SHORT).show()
@@ -855,6 +861,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (c.apertures.isNotEmpty() && r.aperture !in c.apertures) r = r.copy(aperture = c.apertures.first())
         if (c.flashModes.isNotEmpty() && r.flash !in c.flashModes) r = r.copy(flash = c.flashModes.first())
         if (r.ev !in c.evMin..c.evMax) r = r.copy(ev = 0)
+        if (!c.films.supports(r.film)) r = r.copy(film = FilmSimulation.STANDARD)
+        if (r.whiteBalance == "kelvin" && !c.films.supportsKelvin(5500)) r = r.copy(whiteBalance = "auto")
         // In M the HAL turns "auto" into ISO100; show and keep a real value instead
         val isoList = c.isoFor(r.pasm)
         if (r.pasm.userIso && r.iso !in isoList && isoList.isNotEmpty()) r = r.copy(iso = isoList.first())
@@ -923,7 +931,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             add("metering", R.string.qm_metering, c.meteringModes.map { it to label(METERING_LABELS, it) }, shot.metering, R.string.qm_section_exposure)
         }
         if (c.whiteBalances.isNotEmpty()) {
-            add("wb", R.string.qm_wb, c.whiteBalances.map { it to label(WB_LABELS, it) }, shot.whiteBalance, R.string.qm_section_exposure)
+            val recipeKelvin = shot.film.kelvin
+            val options = c.whiteBalances.filter { it != "kelvin" || c.films.supportsKelvin(5500) }.map { wb ->
+                val name = if (wb == "auto" && recipeKelvin != null) getString(R.string.wb_film, recipeKelvin)
+                    else if (wb == "kelvin") getString(R.string.wb_fixed_kelvin, 5500)
+                    else label(WB_LABELS, wb)
+                wb to name
+            }
+            add("wb", R.string.qm_wb, options, shot.whiteBalance, R.string.qm_section_exposure)
         }
         // Focus
         val areas = c.afAreas.filter { it in AF_AREA_LABELS }
@@ -956,7 +971,12 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             ),
             shot.timer.toString(), R.string.qm_section_drive,
         )
-        // Image
+        // Image: use the ISP in both preview and capture; unsupported recipes are hidden.
+        val films = c.films.available
+        if (films.size > 1) {
+            add("film", R.string.qm_film, films.map { it.id to filmLabel(it) },
+                shot.film.id, R.string.qm_section_image)
+        }
         if (c.hasOis) {
             add(
                 "ois", R.string.qm_ois, listOf("on" to getString(R.string.on), "off" to getString(R.string.off)),
@@ -981,6 +1001,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         setShot(
             when (key) {
                 "wb" -> shot.copy(whiteBalance = value)
+                "film" -> shot.copy(film = FilmSimulation.of(value))
                 "metering" -> shot.copy(metering = value)
                 "focus" -> shot.copy(focus = value)
                 "af_area" -> shot.copy(afArea = value)
@@ -994,9 +1015,24 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         )
         // The bracket step row comes and goes with the bracket modes
         if (key == "drive" && wasBracket != (value == "aeb" || value == "hdr")) showQuickMenu()
+        // Recipe Kelvin labels depend on the film selection.
+        if (key == "film") {
+            hideQuickMenu()
+            Toast.makeText(this, filmLabel(shot.film), Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun label(map: Map<String, Int>, value: String) = map[value]?.let(::getString) ?: value
+
+    private fun filmLabel(film: FilmSimulation): String = getString(when (film) {
+        FilmSimulation.STANDARD -> R.string.film_standard
+        FilmSimulation.SOFT_PORTRAIT -> R.string.film_soft_portrait
+        FilmSimulation.GOLDEN_MEMORY -> R.string.film_golden_memory
+        FilmSimulation.DOCUMENTARY -> R.string.film_documentary
+        FilmSimulation.VIVID_SLIDE -> R.string.film_vivid_slide
+        FilmSimulation.CINEMA_NIGHT -> R.string.film_cinema_night
+        FilmSimulation.SILVER_FADE -> R.string.film_silver_fade
+    })
 
     // --- Readouts ---
 
@@ -1143,7 +1179,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             location = if (prefs.geotag) geo.location() else null,
             flashFired = fired,
             flashMode = shot.flash,
-            whiteBalanceAuto = shot.whiteBalance == Camera.Parameters.WHITE_BALANCE_AUTO,
+            whiteBalanceAuto = (frame.film?.whiteBalance ?: shot.whiteBalance) == Camera.Parameters.WHITE_BALANCE_AUTO,
             metering = shot.metering,
             artist = prefs.artist,
             copyright = prefs.copyright,
@@ -1160,6 +1196,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 flashPopup = flashUp,
                 zoomStep = zoom,
                 zoomMax = caps?.maxZoom ?: 0,
+                film = frame.film,
             ),
         )
         // A bracket's frames all carry the time of the shutter
@@ -1200,6 +1237,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         // Until the camera answers, the saved setting: it was valid when it was saved
         val on = shot.raw && (caps == null || caps?.rawLayout != null)
         status.format = getString(if (on) R.string.format_jpeg_raw else R.string.format_jpeg)
+        status.film = shot.film.takeUnless { it == FilmSimulation.STANDARD }?.let(::filmLabel).orEmpty()
         status.shotsLeft = target?.freeBytes()?.let { (it / shotBytes()).toInt() } ?: -1
         status.invalidate()
     }

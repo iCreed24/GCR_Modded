@@ -46,6 +46,17 @@
     <string name="qm_section_focus">Focus</string>
     <string name="qm_section_drive">Shooting</string>
     <string name="qm_section_image">Image</string>
+    <string name="qm_film">Film simulation</string>
+    <string name="film_standard">Standard</string>
+    <string name="film_soft_portrait">Soft Portrait</string>
+    <string name="film_golden_memory">Golden Memory</string>
+    <string name="film_documentary">Documentary</string>
+    <string name="film_vivid_slide">Vivid Slide</string>
+    <string name="film_cinema_night">Cinema Night</string>
+    <string name="film_silver_fade">Silver Fade</string>
+    <string name="wb_film">Recipe (%1$d K)</string>
+    <string name="wb_fixed_kelvin">Fixed %1$d K</string>
+    <string name="toast_film_rejected">Film settings rejected by camera; reopen and try again</string>
     <string name="qm_wb">White balance</string>
     <string name="wb_auto">Auto</string>
     <string name="wb_incandescent">Tungsten</string>

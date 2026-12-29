@@ -13,6 +13,7 @@ import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
 import com.simoneluconi.gccamera.camera.CameraModel
+import com.simoneluconi.gccamera.camera.FilmSelection
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.RawLayout
 import com.simoneluconi.gccamera.camera.ShotInfo
@@ -59,6 +60,7 @@ class CaptureTags(
     val flashPopup: Boolean?,
     val zoomStep: Int,
     val zoomMax: Int,
+    val film: FilmSelection? = null,
 )
 
 /**

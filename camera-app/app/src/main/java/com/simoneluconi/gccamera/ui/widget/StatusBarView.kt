@@ -27,6 +27,7 @@ class StatusBarView(context: Context, attrs: AttributeSet?) : View(context, attr
     var wifi = false
     var ois = false
     var format = ""
+    var film = ""
 
     private val bg = fillPaint(R.color.status_bar_bg)
     private val text = textPaint(12f, R.color.on_surface, true)
@@ -72,6 +73,7 @@ class StatusBarView(context: Context, attrs: AttributeSet?) : View(context, attr
             x += text.measureText(pct) + gap
         }
         c.drawText(time, x, base, text)
+        val leftEnd = x + text.measureText(time) + gap
 
         // Right, from the edge inwards: storage, GPS, Wi-Fi, OIS, format. One rule for all:
         // shown in full colour when on, grey only while still pending (GPS without a fix),
@@ -81,7 +83,9 @@ class StatusBarView(context: Context, attrs: AttributeSet?) : View(context, attr
         if (gps != Gps.OFF) r = drawRight(c, "GPS", r, base, if (gps == Gps.FIX) text else muted) - gap
         if (wifi) r = drawRight(c, "Wi-Fi", r, base, text) - gap
         if (ois) r = drawRight(c, "OIS", r, base, text) - gap
-        if (format.isNotEmpty()) drawRight(c, format, r, base, text)
+        if (format.isNotEmpty()) r = drawRight(c, format, r, base, text) - gap
+        // Do not overlap the battery/time on the narrow portrait HUD.
+        if (film.isNotEmpty() && r - text.measureText(film) >= leftEnd) drawRight(c, film, r, base, text)
     }
 
     /** A lightning bolt across the battery, outlined so it reads on the green fill. */

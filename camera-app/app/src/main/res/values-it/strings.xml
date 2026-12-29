@@ -27,6 +27,17 @@
     <string name="qm_section_focus">Messa a fuoco</string>
     <string name="qm_section_drive">Scatto</string>
     <string name="qm_section_image">Immagine</string>
+    <string name="qm_film">Simulazione pellicola</string>
+    <string name="film_standard">Standard</string>
+    <string name="film_soft_portrait">Ritratto morbido</string>
+    <string name="film_golden_memory">Ricordo dorato</string>
+    <string name="film_documentary">Documentario</string>
+    <string name="film_vivid_slide">Diapositiva vivace</string>
+    <string name="film_cinema_night">Cinema notturno</string>
+    <string name="film_silver_fade">Argento tenue</string>
+    <string name="wb_film">Ricetta (%1$d K)</string>
+    <string name="wb_fixed_kelvin">Fisso %1$d K</string>
+    <string name="toast_film_rejected">Impostazioni pellicola rifiutate; riaprire la fotocamera e riprovare</string>
     <string name="qm_wb">Bilanciamento bianco</string>
     <string name="wb_incandescent">Tungsteno</string>
     <string name="wb_fluorescent">Fluorescente</string>

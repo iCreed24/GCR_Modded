@@ -78,6 +78,14 @@ object JpegMeta {
         attr("gc:FlashPopup", c.flashPopup?.let { if (it) "up" else "down" })
         attr("gc:ZoomStep", c.zoomStep)
         attr("gc:ZoomMax", c.zoomMax)
+        c.film?.let { film ->
+            attr("gc:FilmSimulation", film.profile.id)
+            attr("gc:FilmSharpness", film.controls["sharpness"])
+            attr("gc:FilmContrast", film.controls["contrast"])
+            attr("gc:FilmSaturation", film.controls["saturation"])
+            attr("gc:FilmWB", film.whiteBalance)
+            attr("gc:FilmKelvin", film.kelvin)
+        }
     }
 
     // --- EXIF ---

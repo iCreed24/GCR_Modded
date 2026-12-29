@@ -61,6 +61,27 @@ class RollSchema(unittest.TestCase):
         self.db.execute("UPDATE frames SET imprint_date='26.12.29'")
         self.assertEqual(("26.12.29",),self.db.execute("SELECT imprint_date FROM frames").fetchone())
         with self.assertRaises(sqlite3.IntegrityError):self.db.execute("UPDATE rolls SET date_imprint=2")
+    def test_finished_restore_atomic_and_active_untouched(self):
+        self.roll("active")
+        self.frame("active",1,"a",1)
+        self.db.commit()
+        def insert_roll(ident):
+            self.db.execute("INSERT INTO rolls(id,name,loaded_film,profile,manual_advance,started_at,finished_at,date_imprint) VALUES(?,?,?,?,?,?,?,?)",
+                            (ident,"Restored","Gold","custom",1,1,2,1))
+        with self.db:
+            insert_roll("restored")
+            self.frame("restored",1,"r1",1)
+            self.frame("restored",2,"r2",1)
+            self.db.execute("UPDATE frames SET output='content://p',output_bytes=123,discarded=1 WHERE id='r1'")
+        self.assertEqual(("active",),self.db.execute("SELECT id FROM rolls WHERE active_key=1").fetchone())
+        self.assertEqual((2,1),self.db.execute("SELECT count(*),sum(output IS NOT NULL) FROM frames WHERE roll_id='restored'").fetchone())
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.db:
+                insert_roll("failed")
+                self.frame("failed",1,"unique",1)
+                self.frame("failed",2,"r2",1)
+        self.assertEqual((0,),self.db.execute("SELECT count(*) FROM rolls WHERE id='failed'").fetchone())
+        self.assertEqual((0,),self.db.execute("SELECT count(*) FROM frames WHERE id='unique'").fetchone())
     def tearDown(self):
         self.db.close()
 if __name__ == "__main__":

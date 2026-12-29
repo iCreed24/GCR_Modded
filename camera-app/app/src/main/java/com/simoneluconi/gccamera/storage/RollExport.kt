@@ -89,38 +89,46 @@ class RollExport(private val context: Context) {
         finally {sheet.recycle()}
         android.util.Log.i("GcRoll","contact sheet exported roll=$id")
     }
-    /** ZIP is portable photography backup, not an app-database restore format. Manifest last. */
+    /** Version 2 backup: finished rolls including queued/partially developed ones. */
     fun archive(id:String,uri:Uri) {
-        val (roll,frames)=finished(id)
-        // Preflight every source before creating the ZIP. Missing or corrupt media is not skipped.
-        val sources=frames.map { f -> Triple(f,lab.viewDeveloped(f),if(f.discarded)null else lab.viewNegative(f)) }
+        val roll=checkNotNull(store.get(id))
+        check(roll.finishedAt!=null && !roll.pending && roll.count in 1..36)
+        val frames=store.frames(id)
+        check(frames.size==roll.count && frames.all {it.committed})
+        val sources=frames.map { f -> Triple(f,if(f.output!=null)lab.backupDeveloped(f) else null,
+            if(f.discarded)null else lab.backupNegative(f)) }
         val manifest=JSONObject().apply {
-            put("format","gc2-roll-export-1");put("id",roll.id);put("name",roll.name)
+            put("format","gc2-roll-backup-2");put("id",roll.id);put("name",roll.name)
             put("stock",roll.loadedFilm);put("profile",roll.profile);put("recipe",roll.recipe ?: JSONObject.NULL)
             put("recipeId",roll.recipeId ?: JSONObject.NULL);put("startedAt",roll.startedAt);put("finishedAt",checkNotNull(roll.finishedAt))
             put("manualAdvance",roll.manualAdvance);put("dateImprint",roll.dateImprint)
         }
         val entries=JSONArray()
         ZipOutputStream(checkNotNull(resolver.openOutputStream(uri,"w")).buffered()).use { zip ->
-            // JPEGs are already compressed; avoid redundant CPU work.
             zip.setLevel(0)
-            fun add(name:String,stream:InputStream,expected:Long) {
-                stream.use {
+            fun add(name:String,stream:InputStream,expected:Long):String {
+                return stream.use {
                     zip.putNextEntry(ZipEntry(name))
-                    check(it.copyTo(zip,65536)==expected)
+                    val sha=RollBackup.copyDigest(it,zip,expected)
                     zip.closeEntry()
+                    sha
                 }
             }
             for((f,developed,negative) in sources) {
+                check(developed!=null || negative!=null)
                 val basename="%02d.jpg".format(Locale.US,f.number)
-                val photoPath="developed/$basename";val negativePath=if(negative!=null)"negatives/$basename" else null
-                add(photoPath,open(developed),f.outputBytes)
-                if(negative!=null) add(checkNotNull(negativePath),negative.inputStream(),f.bytes)
+                val photoPath=if(developed!=null)"developed/$basename" else null
+                val negativePath=if(negative!=null)"negatives/$basename" else null
+                val photoSha=if(developed!=null)add(checkNotNull(photoPath),open(developed),f.outputBytes) else null
+                val negativeSha=if(negative!=null)add(checkNotNull(negativePath),negative.inputStream(),f.bytes) else null
                 entries.put(JSONObject().apply {
                     put("frame",f.number);put("captureId",f.id);put("takenAt",f.takenAt);put("imprintDate",f.imprintDate ?: JSONObject.NULL)
                     put("style",f.style);put("recipe",f.recipe ?: JSONObject.NULL);put("quality",f.quality)
-                    put("developed",photoPath);put("developedBytes",f.outputBytes)
+                    put("originalBytes",f.bytes)
+                    put("developed",photoPath ?: JSONObject.NULL);put("developedBytes",if(developed!=null)f.outputBytes else 0)
+                    put("developedSha256",photoSha ?: JSONObject.NULL)
                     put("negative",negativePath ?: JSONObject.NULL);put("negativeBytes",if(negative!=null)f.bytes else 0)
+                    put("negativeSha256",negativeSha ?: JSONObject.NULL)
                 })
             }
             manifest.put("frames",entries)
@@ -128,6 +136,6 @@ class RollExport(private val context: Context) {
             zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
-        android.util.Log.i("GcRoll","roll ZIP exported roll=$id frames=${frames.size}")
+        android.util.Log.i("GcRoll","roll backup exported roll=$id frames=${frames.size}")
     }
 }

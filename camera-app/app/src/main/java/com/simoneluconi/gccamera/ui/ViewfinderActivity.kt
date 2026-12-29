@@ -72,6 +72,7 @@ import com.simoneluconi.gccamera.storage.CaptureTags
 import com.simoneluconi.gccamera.storage.FilmRoll
 import com.simoneluconi.gccamera.storage.RollStore
 import com.simoneluconi.gccamera.storage.RollExport
+import com.simoneluconi.gccamera.storage.RollBackup
 import com.simoneluconi.gccamera.storage.RollCapture
 import com.simoneluconi.gccamera.storage.FilmLab
 import com.simoneluconi.gccamera.storage.RollFrame
@@ -838,6 +839,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             })
         }
         choices.add("Film lab / archive" to {showRollArchive()})
+        choices.add("Restore roll backup" to {pickRollBackup()})
         if(roll==null) choices.add("Back to film shelf" to {showFilmLibrary()})
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
             .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"+if(it.dateImprint)" · DATE" else ""} ?: "Film lab")
@@ -884,7 +886,6 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(r.ready) {
             choices.add("Browse filmstrip" to {browseRoll(id)})
             choices.add("Contact sheet" to {showContactSheet(id)})
-            choices.add("Export roll ZIP" to {exportRoll(id,false)})
             if(rollStore.frames(id).any {!it.discarded})choices.add("Delete retained negatives" to {confirmDiscard(id)})
         } else if(r.count>0)choices.add("Develop ${r.developed}/${r.count}" to {
             labProgress="Developing ${r.name}"
@@ -894,6 +895,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 if(resumed){refreshRollCounter();showRoll(id);findLastShot()}
             }
         })
+        if(r.count>0)choices.add("Back up roll ZIP" to {exportRoll(id,false)})
         choices.add("Back to archive" to {showRollArchive()})
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
             .setTitle("${r.name} · ${r.loadedFilm}")
@@ -930,7 +932,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
     private fun exportRoll(id:String,sheet:Boolean) {
         if(!rollAvailable())return
-        val r=rollStore.get(id)?.takeIf {it.ready} ?: return
+        val r=rollStore.get(id)?.takeIf {if(sheet)it.ready else it.finishedAt!=null && !it.pending && it.count>0} ?: return
         val name=r.name.replace(Regex("[^a-zA-Z0-9 _-]"),"_").take(40)
         pendingRollExport=id
         try {
@@ -942,6 +944,23 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         } catch(_:ActivityNotFoundException) {
             pendingRollExport=null;rollToast("No file picker available")
         }
+    }
+    private fun pickRollBackup() {
+        if(!rollAvailable())return
+        val t=storage.current(prefs.saveToInternal)
+        if(t==null) {rollToast("Select available storage first");return}
+        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+            .setTitle("Restore a finished roll")
+            .setMessage("Choose a roll ZIP. Photos will be restored to the selected storage; new developed JPEGs go to DCIM/GC2_Restored. Existing rolls are never replaced. Allow extra free space for the temporary ZIP.")
+            .setPositiveButton("Choose ZIP") {_,_->main.post {
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE);type="application/zip"
+                        putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))
+                    },ROLL_ARCHIVE_IMPORT)
+                } catch(_:ActivityNotFoundException) {rollToast("No file picker available")}
+            }}.setNegativeButton(android.R.string.cancel,null).create()
+        rollDialog(dialog)
     }
     private fun confirmDiscard(id:String) {
         if(!rollAvailable())return
@@ -1132,6 +1151,29 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==ROLL_ARCHIVE_IMPORT) {
+            val uri=data?.data
+            if(resultCode!=RESULT_OK || uri==null)return
+            val dest=storage.current(prefs.saveToInternal)
+            if(dest==null || writer.labBusy()) {rollToast("Storage or lab unavailable; retry restore");return}
+            var restored:String?=null
+            var failure:String?=null
+            rollToast("Checking roll backup")
+            writer.runLab({
+                try {
+                    restored=RollBackup(applicationContext).restore(uri,dest.volumeName) {done,total->
+                        main.post{filmButton.rollLabel="RESTORE $done/$total"}
+                    }
+                } catch(e:Exception) {failure=e.message?.take(100);throw e}
+            }) {ok->
+                rollToast(if(ok)"Roll restored" else "Restore stopped: ${failure ?: "check log"}")
+                if(resumed) {
+                    refreshRollCounter();refreshStorage()
+                    if(ok)restored?.let {showRoll(it)}
+                }
+            }
+            return
+        }
         if(requestCode==ROLL_SHEET_EXPORT || requestCode==ROLL_ARCHIVE_EXPORT) {
             val id=pendingRollExport;pendingRollExport=null
             val uri=data?.data
@@ -2256,6 +2298,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         private const val RECIPE_EXPORT=862
         private const val ROLL_SHEET_EXPORT=863
         private const val ROLL_ARCHIVE_EXPORT=864
+        private const val ROLL_ARCHIVE_IMPORT=865
         private const val TAG = "GcCamera"
         private const val EXTRA_ZOOM = "zoom"
         private const val ACTION_TEST_SHOT = "com.simoneluconi.gccamera.TEST_SHOT"

@@ -88,6 +88,34 @@ class RollStore private constructor(context: Context) :
         })
         return get(id)!!
     }
+    /** Restore only new, finished rolls. All verified file references appear atomically. */
+    internal fun restore(roll:FilmRoll,frames:List<RollFrame>) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            check(roll.finishedAt!=null && frames.size in 1..36 && get(roll.id)==null)
+            db.insertOrThrow("rolls",null,ContentValues().apply {
+                put("id",roll.id);put("name",roll.name);put("loaded_film",roll.loadedFilm)
+                put("profile",roll.profile);put("recipe",roll.recipe);put("recipe_id",roll.recipeId)
+                put("manual_advance",if(roll.manualAdvance)1 else 0);put("date_imprint",if(roll.dateImprint)1 else 0)
+                put("started_at",roll.startedAt);put("finished_at",checkNotNull(roll.finishedAt));putNull("active_key")
+            })
+            for(f in frames) {
+                check(f.rollId==roll.id && f.committed && f.bytes>0)
+                db.insertOrThrow("frames",null,ContentValues().apply {
+                    put("id",f.id);put("roll_id",f.rollId);put("frame_no",f.number)
+                    put("path",f.path);put("volume",f.volume);put("folder",f.folder)
+                    put("taken_at",f.takenAt);put("style",f.style);put("recipe",f.recipe)
+                    put("quality",f.quality);put("bytes",f.bytes);put("committed",1)
+                    put("output",f.output);put("output_bytes",f.outputBytes);put("discarded",if(f.discarded)1 else 0)
+                    put("imprint_date",f.imprintDate)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {db.endTransaction()}
+    }
+    internal fun containsFrame(id:String):Boolean=readableDatabase.rawQuery(
+        "SELECT 1 FROM frames WHERE id=?",arrayOf(id)).use {it.moveToFirst()}
     fun finish(id:String):Boolean = writableDatabase.update("rolls",ContentValues().apply {
         putNull("active_key"); put("finished_at",System.currentTimeMillis()); put("needs_advance",0)
     },"id=? AND active_key=1 AND NOT EXISTS(SELECT 1 FROM frames WHERE roll_id=? AND committed=0)",arrayOf(id,id))==1

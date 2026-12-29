@@ -18,7 +18,7 @@ class FilmLab(private val context:Context) {
     private val store=RollStore.get(context)
     private val resolver=context.contentResolver
     private val sm=context.getSystemService(StorageManager::class.java)
-    private fun root(volume:String):File {
+    internal fun root(volume:String):File {
         val dir=context.getExternalFilesDirs(null).filterNotNull().firstOrNull {
             Environment.getExternalStorageState(it)==Environment.MEDIA_MOUNTED &&
                 sm.getStorageVolume(it)?.mediaStoreVolumeName==volume
@@ -167,15 +167,23 @@ class FilmLab(private val context:Context) {
             store.markDiscarded(f.id)
         }
     }
-    fun viewDeveloped(frame:RollFrame):Uri {
-        check(store.get(frame.rollId)?.ready==true)
+    internal fun backupDeveloped(frame:RollFrame):Uri {
+        check(store.get(frame.rollId)?.finishedAt!=null)
         val uri=Uri.parse(checkNotNull(frame.output))
         check(verified(uri,frame)==frame.outputBytes && frame.outputBytes>0)
         return uri
     }
-    fun viewNegative(frame:RollFrame):File {
-        check(store.get(frame.rollId)?.ready==true && !frame.discarded)
+    internal fun backupNegative(frame:RollFrame):File {
+        check(store.get(frame.rollId)?.finishedAt!=null && !frame.discarded)
         return negative(frame).also {check(validNegative(frame,it))}
+    }
+    fun viewDeveloped(frame:RollFrame):Uri {
+        check(store.get(frame.rollId)?.ready==true)
+        return backupDeveloped(frame)
+    }
+    fun viewNegative(frame:RollFrame):File {
+        check(store.get(frame.rollId)?.ready==true)
+        return backupNegative(frame)
     }
     companion object {private const val MAX=32L*1024*1024}
 }

@@ -141,12 +141,13 @@ object JpegMeta {
         }
         error("JPEG header too large")
     }
-    fun matchesRoll(input:java.io.InputStream,captureId:String,developed:Boolean,imprintDate:String?=null):Boolean {
+    fun matchesRoll(input:java.io.InputStream,captureId:String,developed:Boolean,imprintDate:String?=null,rollId:String?=null):Boolean {
         var match=false
         metadata(input) { payload ->
             if(startsWith(payload,0,XMP_ID)) {
                 val xml=String(payload,XMP_ID.size,payload.size-XMP_ID.size,Charsets.UTF_8)
                 match=xml.contains("gc:RollCaptureId=\"$captureId\"") &&
+                    (rollId==null || xml.contains("gc:RollId=\"$rollId\"")) &&
                     xml.contains("gc:FilmRenderStatus=\""+(if(developed) "applied" else "deferred")+"\"") &&
                     (if(imprintDate==null) !xml.contains("gc:DateImprint=") else xml.contains("gc:DateImprint=\"$imprintDate\""))
             }

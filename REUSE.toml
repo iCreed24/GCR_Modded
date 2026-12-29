@@ -41,3 +41,10 @@ SPDX-License-Identifier = "IJG AND BSD-3-Clause AND Zlib"
 
 # reference/ (Samsung's m9mo driver, Replicant's exynos_camera HAL) is not listed: every file
 # there carries its own GPL header.
+
+# Film LUT data is an independently licensed asset read by the camera app.
+[[annotations]]
+path = "camera-app/app/src/main/assets/film_luts/stocks.b64"
+precedence = "override"
+SPDX-FileCopyrightText = "2013 Pat David (https://patdavid.net)"
+SPDX-License-Identifier = "CC-BY-SA-4.0"

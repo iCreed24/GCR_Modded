@@ -722,13 +722,15 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun baseFilm(base: Int) = listOf(FilmSimulation.STANDARD,FilmSimulation.MONO_CLASSIC,
         FilmSimulation.MONO_CONTRAST,FilmSimulation.NEGATIVE_PASTEL,FilmSimulation.CINEMA_SOFT)[base]
 
+    private fun recipeBaseLabel(base: Int) = com.simoneluconi.gccamera.camera.FilmLutCatalog.label(base) ?: filmLabel(baseFilm(base))
+
     private fun showFilmLibrary() {
         val films = caps?.films?.available ?: return
         if (recipeDialog!=null || libraryDialog!=null || captureHold || writer.filmBusy() || !resumed) return
         cancelCountdown(); hideReview(); hideQuickMenu(); releaseZoom()
         if (halfPressed) halfRelease()
         val dialog=FilmLibraryDialog.create(this,recipes.ordered(),films.filter { it!=FilmSimulation.CUSTOM },
-            shot.film,shot.recipeId,::filmLabel,{ filmLabel(baseFilm(it)) },
+            shot.film,shot.recipeId,::filmLabel,::recipeBaseLabel,
             onSelect={ selectRecipe(it) },onPreset={ setShot(shot.copy(film=it)) },
             onManage={ showRecipeActions(it) },onNew={ showRecipeEditor(null) },onImport={ importRecipe() },
             onStock={ selectStock(it) },onCopyStock={ showRecipeEditor(null,it) },
@@ -751,7 +753,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val kelvins = listOf(0) + (3000..10000 step 100).filter { caps?.films?.supportsKelvin(it) == true }
         // Unsupported imported Kelvin must remain stored unless the user edits it.
         val availableKelvins = (kelvins + initial.kelvin).distinct().sorted()
-        val dialog = RecipeEditor.create(this, initial, name, (0..4).map { filmLabel(baseFilm(it)) }, availableKelvins,
+        val dialog = RecipeEditor.create(this, initial, name, (0..com.simoneluconi.gccamera.camera.FilmLutCatalog.LAST).map(::recipeBaseLabel), availableKelvins,
             onChange = { recipe -> setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=recipe,
                 recipeId=entry?.id,recipeName=name),persist=false) },
             onApply = { newName, recipe ->

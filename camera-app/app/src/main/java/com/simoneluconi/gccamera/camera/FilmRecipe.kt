@@ -14,7 +14,7 @@ data class FilmRecipe(
     val kelvin: Int = 0,
 ) {
     init {
-        require(base in 0..4 && grain in 0..4 && (kelvin == 0 || kelvin in 3000..10000))
+        require(base in 0..FilmLutCatalog.LAST && grain in 0..4 && (kelvin == 0 || kelvin in 3000..10000))
         require(listOf(contrast, saturation, warmth, tint, shadows, highlights).all { it in -4..4 })
     }
     fun nativeValues() = intArrayOf(base, contrast, saturation, warmth, tint, shadows, highlights, grain)

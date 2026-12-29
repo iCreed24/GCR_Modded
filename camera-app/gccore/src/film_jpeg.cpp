@@ -29,7 +29,7 @@ void gradeRows(JSAMPARRAY rows, JDIMENSION count, JDIMENSION width, JDIMENSION f
                 for (JDIMENSION x=0; x<width; ++x) {
                     auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
                     transform.pixel<Base,Grain>(r,g,b,x,firstY+y);
-                    if constexpr (Base==1 || Base==2) rgb[x]=r;
+                    if constexpr (Base==1 || Base==2 || Base==6) rgb[x]=r;
                     else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
                 }
             }

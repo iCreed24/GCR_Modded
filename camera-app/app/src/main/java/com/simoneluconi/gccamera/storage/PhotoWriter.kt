@@ -159,7 +159,7 @@ class PhotoWriter private constructor(private val context: Context) {
                             gradedThumb = GradedThumb(thumbPixels, w, h)
                     }
                     meta.capture.filmRenderStatus = if (result != null) "applied" else "failed_original_saved"
-                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus} decodeMs=${timingsUs[0]/1000} gradeMs=${timingsUs[1]/1000} encodeMs=${timingsUs[2]/1000} nativeThumbMs=${timingsUs[3]/1000} workers=${timingsUs[4]} thermalBefore=$thermalBefore thermalAfter=${thermalStatus()}")
+                    Log.i("GcFilm", "JPEG style=$style base=${meta.capture.film?.recipe?.base ?: 0} ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus} decodeMs=${timingsUs[0]/1000} gradeMs=${timingsUs[1]/1000} encodeMs=${timingsUs[2]/1000} nativeThumbMs=${timingsUs[3]/1000} workers=${timingsUs[4]} thermalBefore=$thermalBefore thermalAfter=${thermalStatus()}")
                     if (result == null) android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(context, R.string.toast_film_render_failed, android.widget.Toast.LENGTH_LONG).show()
                     }

@@ -166,6 +166,16 @@ Java_com_simoneluconi_gccamera_raw_NativeDng_write(JNIEnv* env, jclass, jbyteArr
 #include <cstdlib>
 #include <limits>
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_simoneluconi_gccamera_camera_NativeFilm_installLuts(JNIEnv* env, jclass, jbyteArray bytes) {
+    if (!bytes) return JNI_FALSE;
+    const jsize size=env->GetArrayLength(bytes);
+    jbyte* data=env->GetByteArrayElements(bytes,nullptr);
+    if (!data) return JNI_FALSE;
+    const bool ok=gccore::installFilmLuts(reinterpret_cast<const uint8_t*>(data),size);
+    env->ReleaseByteArrayElements(bytes,data,JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
 static bool readFilmRecipe(JNIEnv* env, jint style, jintArray values, gccore::FilmRecipe& recipe) {
     if (style != 5) return values == nullptr;
     if (!values || env->GetArrayLength(values) != 8) return false;

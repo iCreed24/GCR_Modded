@@ -74,6 +74,10 @@ internal class FilmProofDialog(
         val spec=txt(activity.getString(R.string.proof_settings,stock.speed,r.contrast,r.saturation,r.warmth,r.tint,r.shadows,r.highlights,r.grain),11f,ink)
             .apply { maxLines=2 }
         root.addView(spec,LinearLayout.LayoutParams(-1,dp(31)))
+        if (com.simoneluconi.gccamera.camera.FilmLutCatalog.isLut(r.base)) {
+            root.addView(txt("G’MIC LUT · Pat David · CC BY-SA 4.0 · patdavid.net",10f,muted),
+                LinearLayout.LayoutParams(-1,dp(17)))
+        }
         root.addView(status,LinearLayout.LayoutParams(-1,dp(24)))
         val actions=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
         fun add(v:TextView) {

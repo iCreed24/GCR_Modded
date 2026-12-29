@@ -1,5 +1,6 @@
 #pragma once
 #include "gccore/film.h"
+#include "film_lut.h"
 #include <algorithm>
 #include <cstdint>
 #include <type_traits>
@@ -69,11 +70,12 @@ struct RecipeTransform {
     uint8_t redTone[766]{}, greenTone[766]{}, blueTone[766]{};
     int8_t noise[256]{};
     bool mono=false;
+    const uint8_t* stock=nullptr;
     const BaseLut<3>* pastel=nullptr;
     const BaseLut<4>* cinema=nullptr;
 
     RecipeTransform() = default;
-    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), mono(r.base==1 || r.base==2) {
+    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), mono(monoBase(r.base)), stock(filmLutData(r.base)) {
         if (r.base==3) pastel=&baseLut<3>();
         if (r.base==4) cinema=&baseLut<4>();
         for (int v=0; v<256; ++v) {
@@ -95,6 +97,7 @@ struct RecipeTransform {
     }
     template<int Base, bool Grain> inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
         if constexpr (Base==1 || Base==2) filmPixelFast<Base>(r,g,b);
+        else if constexpr (Base==5 || Base==6) lutPixel<Base==6>(stock,r,g,b);
         else if constexpr (Base==3) {
             const int l=luma(r,g,b);
             r=pastel->red[l][r]; g=pastel->green[l][g]; b=pastel->blue[l][b];
@@ -108,7 +111,7 @@ struct RecipeTransform {
             h^=h>>16; h*=0x7feb352du; h^=h>>15;
             n=noise[h&255u];
         }
-        if constexpr (Base==1 || Base==2) {
+        if constexpr (Base==1 || Base==2 || Base==6) {
             if constexpr (Grain) r=g=b=clip(tone[r]+n);
             else r=g=b=tone[r];
         } else {
@@ -136,6 +139,8 @@ struct RecipeTransform {
                 case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<true>{}); break;
                 case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<true>{}); break;
                 case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<true>{}); break;
+                default: if (stock) { if (mono) fn(std::integral_constant<int,6>{},std::bool_constant<true>{});
+                    else fn(std::integral_constant<int,5>{},std::bool_constant<true>{}); } break;
             }
         } else {
             switch (recipe.base) {
@@ -144,6 +149,8 @@ struct RecipeTransform {
                 case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<false>{}); break;
                 case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<false>{}); break;
                 case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<false>{}); break;
+                default: if (stock) { if (mono) fn(std::integral_constant<int,6>{},std::bool_constant<false>{});
+                    else fn(std::integral_constant<int,5>{},std::bool_constant<false>{}); } break;
             }
         }
     }

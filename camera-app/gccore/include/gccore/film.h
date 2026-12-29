@@ -7,6 +7,8 @@ namespace gccore {
 struct FilmRecipe {
     int base=0, contrast=0, saturation=0, warmth=0, tint=0, shadows=0, highlights=0, grain=0;
 };
+// Six immutable 13^3 RGB tables, loaded once from the independently licensed APK asset.
+bool installFilmLuts(const uint8_t* data, size_t size);
 bool validFilm(int style);
 bool validRecipe(const FilmRecipe& recipe);
 void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b);

@@ -1,13 +1,34 @@
 #include "gccore/film.h"
 #include "film_fast.h"
+#include <atomic>
+#include <cstring>
+#include <mutex>
 
 namespace gccore {
+namespace {
+constexpr size_t lutBytes=detail::LUT_VALUES*(detail::LUT_LAST-detail::LUT_FIRST+1);
+uint8_t tables[lutBytes]{};
+std::mutex lutLock;
+std::atomic<bool> lutReady{false};
+}
+bool installFilmLuts(const uint8_t* data,size_t size) {
+    if (!data || size!=lutBytes) return false;
+    std::lock_guard<std::mutex> lock(lutLock);
+    if (lutReady.load(std::memory_order_acquire)) return std::memcmp(tables,data,size)==0;
+    std::memcpy(tables,data,size);
+    lutReady.store(true,std::memory_order_release);
+    return true;
+}
+const uint8_t* detail::filmLutData(int base) {
+    return base>=LUT_FIRST && base<=LUT_LAST && lutReady.load(std::memory_order_acquire)
+        ? tables+(base-LUT_FIRST)*LUT_VALUES : nullptr;
+}
 using detail::clip;
 using detail::filmPixelFast;
 bool validFilm(int style) { return style >= 1 && style <= 5; }
 bool validRecipe(const FilmRecipe& r) {
     const auto signedLevel=[](int n){ return n>=-4 && n<=4; };
-    return r.base>=0 && r.base<=4 && r.grain>=0 && r.grain<=4 &&
+    return r.base>=0 && r.base<=detail::LUT_LAST && (r.base<detail::LUT_FIRST || detail::filmLutData(r.base)) && r.grain>=0 && r.grain<=4 &&
         signedLevel(r.contrast) && signedLevel(r.saturation) && signedLevel(r.warmth) &&
         signedLevel(r.tint) && signedLevel(r.shadows) && signedLevel(r.highlights);
 }

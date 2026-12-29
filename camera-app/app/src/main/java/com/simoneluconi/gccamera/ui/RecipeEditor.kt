@@ -20,6 +20,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.FilmRecipe
+import com.simoneluconi.gccamera.camera.FilmLutCatalog
 
 /** A compact landscape side panel: the other half of the viewfinder stays visible. */
 internal object RecipeEditor {
@@ -74,7 +75,7 @@ internal object RecipeEditor {
                 sliders[0].progress-4, sliders[1].progress-4, sliders[2].progress-4,
                 sliders[3].progress-4, sliders[4].progress-4, sliders[5].progress-4,
                 sliders[6].progress, selectedKelvin)
-            val mono = recipe.base in 1..2
+            val mono = FilmLutCatalog.isMono(recipe.base)
             for (i in labels.indices) {
                 val level = if (i == 6) sliders[i].progress else sliders[i].progress-4
                 captions[i].text = activity.getString(R.string.recipe_level,
@@ -105,7 +106,7 @@ internal object RecipeEditor {
             })
         }
         base.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) { selectedBase = position.coerceIn(0,4); publish() }
+            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) { selectedBase = position.coerceIn(0,baseLabels.lastIndex); publish() }
             override fun onNothingSelected(parent: AdapterView<*>) = Unit
         }
         wb.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {

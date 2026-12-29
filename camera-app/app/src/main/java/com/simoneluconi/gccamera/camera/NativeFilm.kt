@@ -4,6 +4,8 @@ package com.simoneluconi.gccamera.camera
 object NativeFilm {
     init { System.loadLibrary("gcjni") }
 
+    @JvmStatic external fun installLuts(bytes: ByteArray): Boolean
+
     @JvmStatic external fun preview(nv21: ByteArray, width: Int, height: Int, style: Int, recipe: IntArray?, step: Int, pixels: IntArray): Boolean
     /** timingsUs = decode, grade, encode, native thumbnail, workers, thumb width, thumb height. */
     @JvmStatic external fun jpeg(input: ByteArray, style: Int, recipe: IntArray?, quality: Int, timingsUs: LongArray, thumbnailPixels: IntArray?): ByteArray?

@@ -16,10 +16,20 @@ class FilmStockCatalogTest {
             assertEquals(stock.recipe,FilmRecipe.decode(stock.recipe.encode()))
             assertEquals(0,stock.recipe.kelvin) // do not override user WB
             assertTrue(stock.name.length<=RecipeLibrary.MAX_NAME)
-            assertEquals(stock.kind==StockKind.MONO,stock.recipe.base in 1..2)
+            assertEquals(stock.kind==StockKind.MONO,FilmLutCatalog.isMono(stock.recipe.base))
         }
         assertNull(FilmStockCatalog.find(null))
         assertNull(FilmStockCatalog.find("missing"))
+    }
+    @Test fun lutBasesAreStableAndSurviveSerialization() {
+        for ((i,key) in FilmLutCatalog.keys.withIndex()) {
+            val recipe=FilmStockCatalog.find("stock:$key")!!.recipe
+            assertEquals(i+5,recipe.base)
+            assertEquals(recipe,FilmRecipe.decode(recipe.encode()))
+            assertEquals(0,recipe.contrast)
+            assertEquals(0,recipe.saturation)
+        }
+        assertEquals(6,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
     }
     @Test fun catalogDoesNotConsumePersonalSlotsAndCopiesAreIndependent() {
         val stock=FilmStockCatalog.find("stock:portra400")!!

@@ -1,7 +1,7 @@
 package com.simoneluconi.gccamera.camera
 
 /** Box speed is descriptive and never sets the sensor ISO. Stock names identify inspiration,
- * not a measured emulsion match. All grades are original GC2 display-RGB recipes. */
+ * not a measured emulsion match. Grades use GC2 recipes or credited display-RGB LUTs. */
 enum class StockKind { NEGATIVE, SLIDE, MONO, CINEMA, CROSS }
 
 data class FilmStock(val key: String, val name: String, val speed: Int, val kind: StockKind,
@@ -10,8 +10,8 @@ data class FilmStock(val key: String, val name: String, val speed: Int, val kind
 }
 
 /** The 79 stock choices in M-Film's films.py, filmluts.py and spektra.py (catalog only).
- * No upstream LUTs, artwork, RAW transforms or coefficient tables are redistributed.
- * Entries are independently tuned starting points for GC2 field calibration.
+ * Six stocks optionally use G’MIC/Pat David tables (see assets/film_luts/NOTICE.txt).
+ * Remaining entries are independently tuned GC2 starting points.
  */
 object FilmStockCatalog {
     private fun n(k:String, name:String, iso:Int, base:Int, c:Int, s:Int, w:Int, t:Int, sh:Int, hi:Int, g:Int) =
@@ -112,7 +112,13 @@ object FilmStockCatalog {
         cine("vision250d","Kodak Vision3 250D",250,-1,1,1,0,1,-2,1),
         cine("vision500t","Kodak Vision3 500T",500,0,0,-2,0,1,-2,2),
         cine("verita200d","Kodak Verita 200D",200,0,1,1,1,0,-2,1),
-    )
+    ).map { stock ->
+        // The LUT provides the base color itself; do not stack the old approximation.
+        val base=FilmLutCatalog.baseFor(stock.key)
+        if (base != null && FilmLutCatalog.ready)
+            stock.copy(recipe=FilmRecipe(base=base, grain=stock.recipe.grain))
+        else stock
+    }
 
     private val byId = all.associateBy { it.id }
     fun find(id: String?) = id?.let(byId::get)

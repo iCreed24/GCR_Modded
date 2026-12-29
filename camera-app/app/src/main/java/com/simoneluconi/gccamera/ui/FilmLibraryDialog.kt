@@ -211,7 +211,7 @@ internal object FilmLibraryDialog {
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
                 val filmMark=txt("%02d  ·  %s".format(index+1,
-                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) "35mm" else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) (if(com.simoneluconi.gccamera.camera.FilmLutCatalog.isLut(stock.catalog.recipe.base)) "LUT" else "35mm") else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
                 filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {
@@ -380,7 +380,7 @@ internal object FilmLibraryDialog {
             FilmSimulation.MONO_CONTRAST -> 0xffa3a4a2
             FilmSimulation.NEGATIVE_PASTEL -> 0xffb1bc91
             FilmSimulation.CINEMA_SOFT -> 0xffbc967e
-            FilmSimulation.CUSTOM -> when(base) { 1,2 -> 0xffb5b3ac; 3 -> 0xffb1bc91; 4 -> 0xffbc967e; else -> 0xffaa8dc3 }
+            FilmSimulation.CUSTOM -> when(base) { 1,2,9,10 -> 0xffb5b3ac; 3 -> 0xffb1bc91; 4 -> 0xffbc967e; else -> 0xffaa8dc3 }
         }.toInt()
 
     /** Each frame connects to the next through a continuous perforated film rail. */

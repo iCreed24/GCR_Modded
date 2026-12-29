@@ -55,7 +55,69 @@ static void checkRecipeParity() {
             });
         }
 }
-int main() {
+// Independent identity and channel permutation checks for fixed-point
+// tetrahedral interpolation, including every possible 8-bit coordinate.
+static void checkLutInterpolation() {
+    using namespace gccore::detail;
+    uint8_t identity[LUT_VALUES], permutation[LUT_VALUES];
+    for(int b=0;b<LUT_EDGE;++b) for(int g=0;g<LUT_EDGE;++g) for(int r=0;r<LUT_EDGE;++r) {
+        int i=3*(r+LUT_EDGE*(g+LUT_EDGE*b));
+        auto knot=[](int v){return static_cast<uint8_t>((v*255+6)/12);};
+        identity[i]=knot(r); identity[i+1]=knot(g); identity[i+2]=knot(b);
+        permutation[i]=knot(b); permutation[i+1]=knot(r); permutation[i+2]=knot(g);
+    }
+    for(int r=0;r<256;++r) for(int g=0;g<256;g+=7) for(int b=0;b<256;b+=9) {
+        uint8_t x=r,y=g,z=b;
+        lutPixel<false>(identity,x,y,z);
+        assert(std::abs(x-r)<=1 && std::abs(y-g)<=1 && std::abs(z-b)<=1);
+        x=r;y=g;z=b;
+        lutPixel<false>(permutation,x,y,z);
+        assert(std::abs(x-b)<=1 && std::abs(y-r)<=1 && std::abs(z-g)<=1);
+    }
+}
+
+// Optional path is the decoded checked-in stocks.b64. Verify actual
+// installed tables, all six routes, monotone grayscale and preview parity.
+static void checkStockLuts(const char* path) {
+    using namespace gccore::detail;
+    FilmRecipe a{}; a.base=5;
+    assert(!validRecipe(a));
+    std::vector<uint8_t> data(LUT_VALUES*6);
+    FILE* f=std::fopen(path,"rb"); assert(f);
+    assert(std::fread(data.data(),1,data.size(),f)==data.size());
+    assert(std::fgetc(f)==EOF); std::fclose(f);
+    assert(!installFilmLuts(data.data(),data.size()-1));
+    assert(installFilmLuts(data.data(),data.size()));
+    assert(installFilmLuts(data.data(),data.size()));
+    uint8_t prev[6]={128,128,128,128,140,105};
+    uint32_t neutral=0; FilmRecipe flat{};
+    assert(filmPreview(prev,6,2,2,5,&neutral,1,&flat));
+    for(int base=5;base<=10;++base) {
+        a={}; a.base=base;
+        assert(validRecipe(a));
+        const uint8_t* table=filmLutData(base);
+        assert(table && !std::memcmp(table,data.data()+(base-5)*LUT_VALUES,LUT_VALUES));
+        uint8_t r=255,g=0,b=255;
+        lutPixel<false>(table,r,g,b);
+        const int endpoint=3*(12+13*13*12);
+        assert(r==table[endpoint] && g==table[endpoint+1] && b==table[endpoint+2]);
+        uint32_t p=0;
+        assert(filmPreview(prev,6,2,2,5,&p,1,&a));
+        uint8_t pr=neutral>>16,pg=neutral>>8,pb=neutral;
+        lutPixel<false>(table,pr,pg,pb);
+        assert(p==(0xff000000u | (uint32_t(pr)<<16) | (uint32_t(pg)<<8) | pb));
+        assert(p!=neutral);
+        if(base>=9) assert(pr==pg && pg==pb);
+        a.grain=4; a.contrast=2;
+        assert(filmPreview(prev,6,2,2,5,&p,1,&a));
+        if(base>=9) assert(((p>>16)&255)==(p&255) && ((p>>8)&255)==(p&255));
+    }
+    a.base=11; assert(!validRecipe(a));
+    data[0]^=1; assert(!installFilmLuts(data.data(),data.size()));
+}
+int main(int argc,char** argv) {
+    checkLutInterpolation();
+    if(argc>1) checkStockLuts(argv[1]);
     checkRecipeParity();
     assert(!validFilm(0) && validFilm(5) && !validFilm(6));
     for (int i=1; i<=4; ++i) {
@@ -193,6 +255,20 @@ int main() {
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    if(argc>1) {
+        for(int base=5;base<=10;++base) {
+            recipe={}; recipe.base=base;
+            assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
+            d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+            jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+            assert(d.num_components==(base>=9?1:3) && d.image_width==4608 && d.image_height==3456);
+            jpeg_destroy_decompress(&d); free(out); out=nullptr;
+            if(base>=9) for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+                auto v=thumbbuf[i];
+                assert(((v>>16)&255)==(v&255) && ((v>>8)&255)==(v&255));
+            }
+        }
+    }
     recipe.contrast=5;
     assert(!filmJpeg(input,size,5,95,&out,&len,&recipe,&timing));
     assert(timing.decodeUs==0 && timing.gradeUs==0 && timing.encodeUs==0);

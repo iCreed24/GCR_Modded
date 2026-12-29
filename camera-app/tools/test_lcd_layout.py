@@ -24,27 +24,39 @@ class InstrumentLayoutTest(unittest.TestCase):
             self.assertEqual(self.ids[key].get(NS + "clickable"), "true")
         self.assertIn(self.ids["btn_advance"], list(self.ids["panel"]))
         self.assertIn(self.ids["exposure_wheel"], list(self.ids["panel"]))
-        self.assertEqual(self.ids["exposure_wheel"].get(NS + "visibility"), "invisible")
+        self.assertEqual(self.ids["exposure_wheel"].get(NS + "visibility"), "gone")
         self.assertEqual(self.ids["viewfinder"].get(NS + "layout_width"), "wrap_content")
 
     def test_nominal_gc2_height_budget(self):
         def dp(el, attr):
             return float(el.get(NS + attr, "0dp").removesuffix("dp"))
         panel, lcd, wheel = (self.ids[k] for k in ("panel", "instrument", "exposure_wheel"))
+        self.assertEqual(dp(lcd, "layout_height"), 0)
+        self.assertEqual(dp(wheel, "layout_height"), 0)
+        lcd_weight = float(lcd.get(NS + "layout_weight"))
+        wheel_weight = float(wheel.get(NS + "layout_weight"))
         for manual in (False, True):
             fixed = dp(panel, "paddingTop") + dp(panel, "paddingBottom")
             for child in panel:
-                if child is wheel:
+                if child is wheel or child is lcd:
                     continue
                 if child is self.ids["btn_advance"] and not manual:
                     continue
                 fixed += sum(dp(child, a) for a in ("layout_height", "layout_marginTop", "layout_marginBottom"))
-            instrument = dp(lcd, "layout_height")
-            self.assertLessEqual(instrument, 130)
-            self.assertGreaterEqual(360-fixed, 50, "reserved wheel height")
-            row_height = (instrument - 2 * dp(lcd, "padding")
-                          - dp(self.ids["meter"], "layout_height")) / 3
-            self.assertGreaterEqual(row_height, 24)
+            available = 360 - fixed
+            for adjustable in (False, True):
+                instrument = available * lcd_weight / (lcd_weight + wheel_weight) if adjustable else available
+                if adjustable:
+                    self.assertGreaterEqual(available-instrument, 50, "visible wheel height")
+                else:
+                    self.assertEqual(instrument, available, "inactive wheel leaves no gap")
+                row_height = (instrument - 2 * dp(lcd, "padding")
+                              - dp(self.ids["meter"], "layout_height")) / 3
+                self.assertGreaterEqual(row_height, 24)
+
+    def test_inactive_wheel_collapses(self):
+        source = (ROOT / "java/com/simoneluconi/gccamera/ui/ViewfinderActivity.kt").read_text()
+        self.assertIn("exposureWheel.visibility=if(selected!=null) View.VISIBLE else View.GONE", source)
 
     def test_control_and_hud_styles(self):
         panel_ids = [el.get(NS + "id") for el in self.ids["panel"]]

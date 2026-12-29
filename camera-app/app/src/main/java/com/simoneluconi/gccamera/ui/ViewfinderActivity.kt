@@ -1901,7 +1901,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         rowShutter.wheelSelected=selected===rowShutter
         rowAperture.wheelSelected=selected===rowAperture
         rowIso.wheelSelected=selected===rowIso
-        exposureWheel.visibility=if(selected!=null) View.VISIBLE else View.INVISIBLE
+        exposureWheel.visibility=if(selected!=null) View.VISIBLE else View.GONE
         exposureWheel.setTarget(selected?.label.orEmpty(),selected?.value.orEmpty(),selected!=null)
     }
 

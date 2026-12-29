@@ -13,7 +13,6 @@
             <item>
                 <shape android:shape="rectangle">
                     <solid android:color="@color/slr_control" />
-                    <stroke android:color="@color/slr_border" android:width="1dp" />
                     <corners android:radius="2dp" />
                 </shape>
             </item>

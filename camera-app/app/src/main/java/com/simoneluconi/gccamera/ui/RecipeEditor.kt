@@ -30,27 +30,62 @@ internal object RecipeEditor {
     ): AlertDialog {
         val themed = ContextThemeWrapper(activity, R.style.Theme_GcCamera_FilmDialog)
         val dp = activity.resources.displayMetrics.density
-        val body = LinearLayout(themed).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((12*dp).toInt(), 0, (12*dp).toInt(), (8*dp).toInt())
+        fun px(n:Int)=(n*dp).toInt()
+        val root=LinearLayout(themed).apply {orientation=LinearLayout.VERTICAL}
+        val tabBar=LinearLayout(themed).apply {
+            orientation=LinearLayout.HORIZONTAL
+            setPadding(px(5),px(4),px(5),px(4))
         }
-        fun text(id: Int) = TextView(themed).apply {
-            setText(id); textSize=12f; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); setTextColor(themed.getColor(R.color.slr_ink))
-            setPadding(0,(6*dp).toInt(),0,0); body.addView(this)
+        val body=LinearLayout(themed).apply {orientation=LinearLayout.VERTICAL}
+        val pages=List(4) {LinearLayout(themed).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(px(10),px(3),px(10),px(8))
+            body.addView(this,LinearLayout.LayoutParams(-1,-2))
+        }}
+        val setup=pages[0]
+        val scroll=ScrollView(themed).apply {addView(body);isVerticalScrollBarEnabled=true}
+        val tabs=mutableListOf<TextView>()
+        fun selectPage(index:Int) {
+            pages.forEachIndexed {i,page->page.visibility=if(i==index)View.VISIBLE else View.GONE}
+            tabs.forEachIndexed {i,tab->
+                tab.isSelected=i==index
+                tab.setTextColor(themed.getColor(if(i==index)R.color.slr_amber else R.color.slr_ink))
+            }
+            scroll.scrollTo(0,0)
+            scroll.post {scroll.scrollTo(0,0)}
         }
-        text(R.string.library_name)
+        val titles=intArrayOf(R.string.recipe_page_setup,R.string.recipe_page_tone,R.string.recipe_page_color,R.string.recipe_page_texture)
+        titles.forEachIndexed {index,id->
+            val tab=TextView(themed).apply {
+                setText(id);textSize=12f;gravity=Gravity.CENTER
+                typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+                setBackgroundResource(R.drawable.camera_nav_button)
+                isFocusable=true
+                setOnClickListener {selectPage(index)}
+            }
+            tabs.add(tab)
+            tabBar.addView(tab,LinearLayout.LayoutParams(0,px(38),1f))
+        }
+        root.addView(tabBar,LinearLayout.LayoutParams(-1,-2))
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        fun text(parent:LinearLayout,id:Int) = TextView(themed).apply {
+            setText(id); textSize=12f; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            setTextColor(themed.getColor(R.color.slr_ink))
+            setPadding(0,px(5),0,0); parent.addView(this,LinearLayout.LayoutParams(-1,-2))
+        }
+        text(setup,R.string.library_name)
         val name = EditText(themed).apply {
             setSingleLine(true); filters=arrayOf(InputFilter.LengthFilter(40))
             imeOptions=EditorInfo.IME_ACTION_DONE; setText(initialName); textSize=15f
             setBackgroundResource(R.drawable.camera_input_frame)
         }
-        body.addView(name)
-        text(R.string.recipe_base)
+        setup.addView(name)
+        text(setup,R.string.recipe_base)
         val base = Spinner(themed).apply {
             adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,baseLabels).apply {setDropDownViewResource(R.layout.camera_menu_choice)}
             setSelection(initial.base)
         }
-        body.addView(base)
+        setup.addView(base)
         val selectedKelvinIndex = kelvins.indexOf(initial.kelvin).coerceAtLeast(0)
         val wb = Spinner(themed).apply {
             adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,
@@ -58,10 +93,10 @@ internal object RecipeEditor {
             setSelection(selectedKelvinIndex)
         }
         if (kelvins.size > 1) {
-            text(R.string.recipe_wb)
-            body.addView(wb)
+            text(setup,R.string.recipe_wb)
+            setup.addView(wb)
         }
-        text(R.string.recipe_hint)
+        text(setup,R.string.recipe_hint).apply {setTextColor(themed.getColor(R.color.slr_muted))}
         val labels = intArrayOf(R.string.recipe_contrast, R.string.recipe_saturation,
             R.string.recipe_warmth, R.string.recipe_tint, R.string.recipe_shadows,
             R.string.recipe_highlights, R.string.recipe_grain, R.string.recipe_organic,
@@ -92,7 +127,9 @@ internal object RecipeEditor {
             }
         }
         for (i in labels.indices) {
-            captions += text(labels[i])
+            // Keep index order intact for the existing native recipe mapping.
+            val page=when(i) {0,4,5->pages[1];1,2,3->pages[2];else->pages[3]}
+            captions += text(page,labels[i])
             val slider = SeekBar(themed).apply {
                 max = when { i < 6 -> 8; i == 7 -> 1; else -> 4 }
                 thumb=themed.getDrawable(R.drawable.camera_scale_thumb)
@@ -103,7 +140,7 @@ internal object RecipeEditor {
                 contentDescription = activity.getString(labels[i])
             }
             sliders += slider
-            body.addView(slider)
+            page.addView(slider,LinearLayout.LayoutParams(-1,px(42)))
             slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                     if (fromUser) publish()
@@ -125,10 +162,10 @@ internal object RecipeEditor {
         }
         // Initialize captions without relying on spinner layout.
         publish()
-        val scroll = ScrollView(themed).apply { addView(body) }
+        selectPage(1) // Adjustments first; name, stock and WB remain on Setup.
         val dialog = CameraMenu(themed)
             .setTitle(R.string.film_custom)
-            .setView(scroll)
+            .setView(root)
             .setPositiveButton(R.string.library_save, null)
             .setNegativeButton(android.R.string.cancel, null)
             .setNeutralButton(R.string.recipe_reset, null)

@@ -1571,10 +1571,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     /** Turned sideways, the Fn menu has the viewfinder's height to fit in, not its width. */
     private fun fitQuickMenu() {
         val vertical = Math.round(uiRotation / 90f) % 2 != 0
-        val lp = quickMenu.layoutParams
-        val w = if (vertical) (quickScrim.height * 0.95f).toInt().takeIf { it > 0 } ?: lp.width else ViewGroup.LayoutParams.WRAP_CONTENT
-        if (lp.width != w) {
+        // The scrim can be GONE and unmeasured when it is first opened; use its laid-out parent.
+        val finder = quickScrim.parent as View
+        val lp = quickMenu.layoutParams as android.widget.FrameLayout.LayoutParams
+        val w = ((if (vertical) finder.height * .91f else finder.width * .74f).toInt()).takeIf { it > 0 } ?: lp.width
+        val gravity = if(vertical) android.view.Gravity.CENTER else android.view.Gravity.RIGHT or android.view.Gravity.CENTER_VERTICAL
+        if (lp.width != w || lp.gravity != gravity) {
             lp.width = w
+            lp.gravity = gravity
             quickMenu.layoutParams = lp
         }
     }

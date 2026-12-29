@@ -47,8 +47,9 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
 
     override fun onDraw(c: Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
-        c.drawRoundRect(dp(1f),dp(1f),w-dp(1f),h-dp(1f),dp(3f),dp(3f),if(wheelSelected || dragging) highlight else recess)
-        c.drawRoundRect(dp(1f),dp(1f),w-dp(1f),h-dp(1f),dp(3f),dp(3f),line)
+        if(wheelSelected || dragging) c.drawRect(0f,0f,w,h,highlight)
+        else c.drawRect(0f,0f,w,h,recess)
+        c.drawLine(dp(5f),h-dp(1f),w-dp(5f),h-dp(1f),line)
         if(wheelSelected) c.drawRect(0f,dp(3f),dp(2f),h-dp(3f),index)
         c.save()
         c.rotate(contentRotation,w/2,h/2)

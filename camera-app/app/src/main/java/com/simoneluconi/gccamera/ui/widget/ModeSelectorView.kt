@@ -45,7 +45,7 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
     private val rule = strokePaint(R.color.slr_border, 1f)
     private val sel = fillPaint(R.color.slr_amber)
     private val text = textPaint(14f, R.color.slr_ink, true, Paint.Align.CENTER)
-    private val textSel = textPaint(14f, R.color.slr_body, true, Paint.Align.CENTER)
+    private val textSel = textPaint(14f, R.color.slr_amber, true, Paint.Align.CENTER)
     private val rect = RectF()
     private val inset = dp(3f)
 
@@ -62,20 +62,18 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
         val h = height.toFloat()
         rect.set(0f, 0f, width.toFloat(), h)
         c.drawRoundRect(rect, dp(2f), dp(2f), bg)
-        rect.inset(.5f,.5f)
-        c.drawRoundRect(rect,dp(2f),dp(2f),rule)
         val baseline = centreBaseline(text, h / 2)
         for (i in labels.indices) {
             if (i == selected) {
-                // Amber insert identifies the active exposure mode.
-                c.drawRoundRect(edges[i]+dp(1f),dp(2f),edges[i+1]-dp(1f),h-dp(2f),dp(3f),dp(3f),sel)
+                // Amber index identifies the active exposure mode.
+                c.drawRect(edges[i]+dp(3f),h-dp(3f),edges[i+1]-dp(3f),h-dp(1f),sel)
             }
             if(i>0) c.drawLine(edges[i],dp(9f),edges[i],h-dp(9f),rule)
             val cx = (edges[i] + edges[i + 1]) / 2
             val p = if (i == selected) textSel else text
             c.save()
             c.rotate(contentRotation, cx, h / 2)
-            // Turned sideways, "Auto" must fit the pill's height, not its segment's width
+            // Turned sideways, "Auto" must fit the selector height, not its segment's width
             if (quarterOf(contentRotation) % 2 == 1) {
                 val s = ((h - 2 * inset - dp(6f)) / p.measureText(labels[i]).coerceAtLeast(1f)).coerceAtMost(1f)
                 c.scale(s, s, cx, h / 2)

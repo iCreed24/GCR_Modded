@@ -71,6 +71,14 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
         val cx=width/2f; val cy=height/2f
         val r=(minOf(cx,cy)-dp(2f)).coerceAtLeast(0f)
         if(r<dp(8f)) return
+        if(!adjustable) {
+            c.save()
+            c.rotate(contentRotation,cx,cy)
+            c.drawCircle(cx,cy,r*.58f,line)
+            c.drawText(context.getString(R.string.wheel_auto_short),cx,centreBaseline(muted,cy),muted)
+            c.restore()
+            return
+        }
         c.drawCircle(cx,cy,r,rim)
         c.drawCircle(cx,cy,r,line)
         c.drawCircle(cx,cy,r*.76f,face)

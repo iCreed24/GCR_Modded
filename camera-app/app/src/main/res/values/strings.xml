@@ -304,4 +304,8 @@
     <string name="pref_fn_rows">Fn menu controls</string>
     <string name="pref_fn_rows_summary">Select which controls appear. Long-press Fn for Quick Load.</string>
     <string name="fn_empty">No selected Fn controls are available in this mode.</string>
+    <string name="recipe_page_setup">Setup</string>
+    <string name="recipe_page_tone">Tone</string>
+    <string name="recipe_page_color">Color</string>
+    <string name="recipe_page_texture">Texture</string>
 </resources>

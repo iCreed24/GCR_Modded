@@ -211,7 +211,7 @@ internal object FilmLibraryDialog {
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
                 val filmMark=txt("%02d  ·  %s".format(index+1,
-                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) (if(com.simoneluconi.gccamera.camera.FilmLutCatalog.isLut(stock.catalog.recipe.base)) "LUT" else "35mm") else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) com.simoneluconi.gccamera.camera.FilmLutCatalog.badge(stock.catalog.recipe.base) else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
                 filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {

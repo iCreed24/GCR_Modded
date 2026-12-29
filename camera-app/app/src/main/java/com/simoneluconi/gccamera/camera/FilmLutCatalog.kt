@@ -62,7 +62,27 @@ object FilmLutCatalog {
         "retro80s",
         "retro100",
         "ortho25",
-        "ir400"
+        "ir400",
+        "superia400",
+        "velvia50",
+        "hp5",
+        "trix400",
+        "cinestill800t",
+        "cinestill400t",
+        "portra400",
+        "portra800p1",
+        "portra800p2",
+        "ektar100",
+        "gold200",
+        "ultramax400",
+        "c200",
+        "xtra400",
+        "e100",
+        "vision50d",
+        "vision200t",
+        "vision250d",
+        "vision500t",
+        "verita200d"
     )
     val labels = listOf(
         "Portra 160 LUT",
@@ -123,7 +143,27 @@ object FilmLutCatalog {
         "Rollei Retro 80S LUT",
         "Rollei Retro 100 Tonal LUT",
         "Rollei Ortho 25 LUT",
-        "Rollei Infrared 400 LUT"
+        "Rollei Infrared 400 LUT",
+        "Fujicolor Superia 400 Model",
+        "Fujichrome Velvia 50 Model",
+        "Ilford HP5 Plus 400 Model",
+        "Kodak Tri-X 400 Model",
+        "CineStill 800T Model",
+        "CineStill 400T Model",
+        "Kodak Portra 400 Spectral",
+        "Kodak Portra 800 Push 1 Spectral",
+        "Kodak Portra 800 Push 2 Spectral",
+        "Kodak Ektar 100 Spectral",
+        "Kodak Gold 200 Spectral",
+        "Kodak UltraMax 400 Spectral",
+        "Fujifilm C200 Spectral",
+        "Fujifilm X-TRA 400 Spectral",
+        "Kodak Ektachrome E100 Spectral",
+        "Kodak Vision3 50D Spectral",
+        "Kodak Vision3 200T Spectral",
+        "Kodak Vision3 250D Spectral",
+        "Kodak Vision3 500T Spectral",
+        "Kodak Verita 200D Spectral"
     )
     val assetNames = listOf(
         "stocks.b64",
@@ -135,17 +175,37 @@ object FilmLutCatalog {
         "stocks-41-46.b64",
         "stocks-47-52.b64",
         "stocks-53-58.b64",
-        "stocks-59-63.b64"
+        "stocks-59-63.b64",
+        "stocks-64-69.b64",
+        "stocks-70-75.b64",
+        "stocks-76-81.b64",
+        "stocks-82-83.b64"
     )
     const val FIRST = 5
-    const val LAST = 63
+    const val LAST = 83
     const val COUNT = LAST-FIRST+1
     const val BYTES = COUNT * 13 * 13 * 13 * 3
-    const val SHA256 = "68f8201335bc527ba50791eb895c853434bad3f0bbf0bf3ffac5b81b3a6aa25d"
-    private val monoBases = setOf(9, 10, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63)
+    const val SHA256 = "5c03a94949eff484dfa3015a0e2d15e88b9b19ddc6f5214481bbb8ccff5c1397"
+    private val monoBases = setOf(9, 10, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 66, 67)
+    private val originalModels = setOf(64, 65, 66, 67, 68, 69)
+    private val spectralModels = setOf(70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83)
     @Volatile var ready = true
         internal set
     fun isLut(base: Int) = base in FIRST..LAST
+    fun isModel(base: Int) = base in originalModels
+    fun isSpectral(base: Int) = base in spectralModels
+    fun badge(base: Int) = when {
+        isSpectral(base) -> "SPECTRAL"
+        isModel(base) -> "MODEL"
+        isLut(base) -> "LUT"
+        else -> "RECIPE"
+    }
+    fun attribution(base: Int) = when {
+        isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"
+        isModel(base) -> "GC original RGB model · artistic, not calibrated"
+        isLut(base) -> "G’MIC LUT · Pat David · CC BY-SA 4.0 · patdavid.net"
+        else -> "GC original recipe · artistic, not calibrated"
+    }
     fun isMono(base: Int) = base in 1..2 || base in monoBases
     fun baseFor(key: String): Int? = keys.indexOf(key).takeIf { it >= 0 }?.plus(FIRST)
     fun label(base: Int): String? = labels.getOrNull(base-FIRST)

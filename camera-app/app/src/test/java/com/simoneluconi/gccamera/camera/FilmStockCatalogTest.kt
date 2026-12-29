@@ -24,9 +24,9 @@ class FilmStockCatalogTest {
     @Test fun lutBasesAreStableAndSurviveSerialization() {
         assertEquals(listOf("portra160","portra800","velvia100","kodachrome64","tmax400","acros100"),
             FilmLutCatalog.keys.take(6))
-        assertEquals(59,FilmLutCatalog.COUNT)
-        assertEquals(59,FilmLutCatalog.labels.size)
-        assertEquals(20,FilmLutCatalog.keys.indices.count { FilmLutCatalog.isMono(it+FilmLutCatalog.FIRST) })
+        assertEquals(79,FilmLutCatalog.COUNT)
+        assertEquals(79,FilmLutCatalog.labels.size)
+        assertEquals(22,FilmLutCatalog.keys.indices.count { FilmLutCatalog.isMono(it+FilmLutCatalog.FIRST) })
         for ((i,key) in FilmLutCatalog.keys.withIndex()) {
             val recipe=FilmStockCatalog.find("stock:$key")!!.recipe
             assertEquals(i+5,recipe.base)
@@ -34,7 +34,23 @@ class FilmStockCatalogTest {
             assertEquals(0,recipe.contrast)
             assertEquals(0,recipe.saturation)
         }
-        assertEquals(59,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
+        assertEquals(79,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
+    }
+    @Test fun modelSourcesAndStableIds() {
+        val modelKeys=listOf("superia400","velvia50","hp5","trix400","cinestill800t","cinestill400t")
+        assertEquals(modelKeys,FilmLutCatalog.keys.drop(59).take(6))
+        for ((i,key) in modelKeys.withIndex()) {
+            val recipe=FilmStockCatalog.find("stock:$key")!!.recipe
+            assertEquals(64+i,recipe.base)
+            assertTrue(FilmLutCatalog.isModel(recipe.base))
+            assertEquals("MODEL",FilmLutCatalog.badge(recipe.base))
+        }
+        assertEquals("LUT",FilmLutCatalog.badge(63))
+        assertEquals("SPECTRAL",FilmLutCatalog.badge(FilmStockCatalog.find("stock:portra400")!!.recipe.base))
+        assertEquals(14,FilmStockCatalog.all.count { FilmLutCatalog.isSpectral(it.recipe.base) })
+        assertEquals(6,FilmStockCatalog.all.count { FilmLutCatalog.isModel(it.recipe.base) })
+        assertTrue(FilmLutCatalog.isSpectral(83))
+        assertEquals("RECIPE",FilmLutCatalog.badge(3))
     }
     @Test fun catalogDoesNotConsumePersonalSlotsAndCopiesAreIndependent() {
         val stock=FilmStockCatalog.find("stock:portra400")!!

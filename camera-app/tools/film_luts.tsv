@@ -1,4 +1,4 @@
-# base\tkey\tlabel\tkind\tpath (without .cube)\tSHA-256
+# base\tkey\tlabel\tkind\tsource path or model:/spectral: key\tSHA-256 (G’MIC original .cube or generated RGB8 bytes)
 5	portra160	Portra 160 LUT	neg	negative_new/kodak_portra_160	dc7a832737c22ca0a2056cc244047e0e08872fa4143bd9c4bb0f60fc89748120
 6	portra800	Portra 800 LUT	neg	negative_new/kodak_portra_800	12372330c6dcf1f43475c700515be7817bbc89c7e5a5aa26ff8e8065e19e96aa
 7	velvia100	Velvia 100 LUT	slide	colorslide/fuji_velvia_100_generic	0a455565ce788143cdb1e6c214ed571fa557f31b052a711408fc60231ef36708
@@ -58,3 +58,23 @@
 61	retro100	Rollei Retro 100 Tonal LUT	bw	bw/rollei_retro_100_tonal	fe278c44fed9d13cb26169185c766a7331c1962e2a7eb0d968ece542c0b6989f
 62	ortho25	Rollei Ortho 25 LUT	bw	bw/rollei_ortho_25	00ee32d1f18c1326ed915c32f1a874a0006d17ff12858bc9caf146bfce4532bf
 63	ir400	Rollei Infrared 400 LUT	bw	bw/rollei_ir_400	8d98b2dadb8d961deaf65840338a29e4e57c523ce1c7711f8fbbc08fc4cb5e8f
+64	superia400	Fujicolor Superia 400 Model	neg	model:superia400	14b200841ec7e57b49ded3e339ad6d1c0657c7179dedb6f1be329d265692c167
+65	velvia50	Fujichrome Velvia 50 Model	slide	model:velvia50	e8994004dd561e89d82eee05f8b8708336913a4f6b0429b9ce32a3c0e4c8e7ca
+66	hp5	Ilford HP5 Plus 400 Model	bw	model:hp5	55397ac99d2c44f0a16fbf31f5480d05be63d16fc537c79ecfd48be59b5e1e87
+67	trix400	Kodak Tri-X 400 Model	bw	model:trix400	cfd31e65fa712c795323ab0b03d4f359cd64273671d801ac61b30080a66318fd
+68	cinestill800t	CineStill 800T Model	cine	model:cinestill800t	74049368c0fd55e7cd295b11e57ffa988058bdd7aa782c3bf4a8ad73b1faf057
+69	cinestill400t	CineStill 400T Model	cine	model:cinestill400t	0226cda23635b72721263c6fc4970f44085511116ae686677307285d08831e78
+70	portra400	Kodak Portra 400 Spectral	neg	spectral:portra400	dbd7006125ec0d78d5525530beb9d5e006d36c746d8fed0253bdcfce17a6cc89
+71	portra800p1	Kodak Portra 800 Push 1 Spectral	neg	spectral:portra800p1	47ef5a6d91ece59b7e12856f072f14c93e82b71a690557b65023ac0d4609708c
+72	portra800p2	Kodak Portra 800 Push 2 Spectral	neg	spectral:portra800p2	01648f4c28fb352adc778338461d7b0dd015e3ca1b0bb95d73a899d9be90376b
+73	ektar100	Kodak Ektar 100 Spectral	neg	spectral:ektar100	f10d986b39639c3e0f3c0fa4ee09119577c21d0d1b01ee75bf6b6118591636dd
+74	gold200	Kodak Gold 200 Spectral	neg	spectral:gold200	d1fce1cb9e2310eab7064b13f06cc900832b084b609f65b58be4d49250bb47c9
+75	ultramax400	Kodak UltraMax 400 Spectral	neg	spectral:ultramax400	70f89b84e74f5681a55a5317e28fecf1ee038ae07ac2bd7023aead9d24bc7075
+76	c200	Fujifilm C200 Spectral	neg	spectral:c200	0a8b3d1452a3f15ae3d87695317bdc1ca435303680df445af7a5698433a44086
+77	xtra400	Fujifilm X-TRA 400 Spectral	neg	spectral:xtra400	47544d1a71813efcad03d2aeafad447e407d1b0aeb6300bc8716dba6e2a4c911
+78	e100	Kodak Ektachrome E100 Spectral	slide	spectral:e100	67050d32b5e394f432189ff4621137861d86553706e81d70e7ca58fbf0c4035d
+79	vision50d	Kodak Vision3 50D Spectral	cine	spectral:vision50d	bce3dce6b2b36e47b3fd1edcf264f749526e4eea1d5cfee7840214b3f34304e3
+80	vision200t	Kodak Vision3 200T Spectral	cine	spectral:vision200t	834d8d98b8a5926bab5d8a274fbe712c0c5c33482b8029ece4769bc707cdfc46
+81	vision250d	Kodak Vision3 250D Spectral	cine	spectral:vision250d	836d2cb546d4139baa449e752dcf01156728851be465b203eafb810995ad7343
+82	vision500t	Kodak Vision3 500T Spectral	cine	spectral:vision500t	8f4474d37f4dd4b71d21c0c64dc96a8e1d52b46103817288128fa80fb0befef4
+83	verita200d	Kodak Verita 200D Spectral	cine	spectral:verita200d	a6873bbaecd87161a9c1029c3c4ea9a7b9d42d08582745a7462809a31b4e9cc2

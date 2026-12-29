@@ -80,7 +80,7 @@ static void checkLutInterpolation() {
 }
 
 // Optional path is the decoded checked-in stocks.b64. Verify actual
-// installed tables, all 59 routes, monotone grayscale and preview parity.
+// installed tables, all installed routes, monotone grayscale and preview parity.
 static void checkStockLuts(const char* path) {
     using namespace gccore::detail;
     FilmRecipe a{}; a.base=5;
@@ -336,7 +336,7 @@ int main(int argc,char** argv) {
     if(argc>1) {
         using namespace gccore::detail;
         // Full resolution for prior six plus a new negative, slide and mono.
-        for(int base:{5,6,7,8,9,10,11,32,63}) {
+        for(int base:{5,6,7,8,9,10,11,32,63,64,65,66,67,68,69,70,78,83}) {
             recipe={}; recipe.base=base;
             assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
             d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);

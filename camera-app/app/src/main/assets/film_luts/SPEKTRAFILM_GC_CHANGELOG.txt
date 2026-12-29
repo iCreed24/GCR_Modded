@@ -1,0 +1,1 @@
+Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, licensed CC BY-SA 4.0. Modified by the M-Film project and GC Camera Films. GC adaptation: approximate sRGB inverse transfer to Cineon, trilinear resample 33^3 to 13^3, round to RGB8. No actual sensor calibration or exposure recovery.

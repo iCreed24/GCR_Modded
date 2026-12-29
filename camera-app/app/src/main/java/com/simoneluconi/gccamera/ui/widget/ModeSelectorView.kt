@@ -60,12 +60,12 @@ class ModeSelectorView(context: Context, attrs: AttributeSet?) : View(context, a
         if (labels.isEmpty() || edges.size != labels.size + 1) return
         val h = height.toFloat()
         rect.set(0f, 0f, width.toFloat(), h)
-        c.drawRoundRect(rect, h / 2, h / 2, bg)
+        c.drawRoundRect(rect, dp(9f), dp(9f), bg)
         val baseline = centreBaseline(text, h / 2)
         for (i in labels.indices) {
             if (i == selected) {
                 rect.set(edges[i] + inset, inset, edges[i + 1] - inset, h - inset)
-                c.drawRoundRect(rect, h / 2, h / 2, sel)
+                c.drawRoundRect(rect, dp(7f), dp(7f), sel)
             }
             val cx = (edges[i] + edges[i + 1]) / 2
             val p = if (i == selected) textSel else text

@@ -67,7 +67,7 @@ data class FilmCapabilities(
      * Return only advertised keys and exact supported values. Standard resets every supported
      * film control to neutral. Explicit user WB wins over recipe Kelvin; Auto uses the recipe.
      */
-    fun resolve(film: FilmSimulation, userWhiteBalance: String, recipe: FilmRecipe = FilmRecipe()): FilmSelection {
+    fun resolve(film: FilmSimulation, userWhiteBalance: String, recipe: FilmRecipe = FilmRecipe(), recipeId: String? = null, recipeName: String? = null): FilmSelection {
         val chosen = film.takeIf(::supports) ?: FilmSimulation.STANDARD
         val controls = chosen.levels.filter { (key, value) -> value in levels[key].orEmpty() }
         val recipeKelvin = if (chosen == FilmSimulation.CUSTOM) recipe.kelvin.takeIf(::supportsKelvin) else chosen.kelvin
@@ -75,7 +75,9 @@ data class FilmCapabilities(
             if (userWhiteBalance == "kelvin" && supportsKelvin(5500)) 5500 else null
         val wb = if (kelvin != null) "kelvin" else if (userWhiteBalance == "kelvin") "auto" else userWhiteBalance
         val effectiveWb = wb.takeIf { it in whiteBalances } ?: "auto".takeIf { it in whiteBalances }
-        return FilmSelection(chosen, controls, effectiveWb, kelvin, recipe.takeIf { chosen == FilmSimulation.CUSTOM })
+        val custom = chosen == FilmSimulation.CUSTOM
+        return FilmSelection(chosen, controls, effectiveWb, kelvin, recipe.takeIf { custom },
+            recipeId.takeIf { custom }, recipeName.takeIf { custom })
     }
 }
 
@@ -86,6 +88,8 @@ data class FilmSelection(
     val whiteBalance: String?,
     val kelvin: Int?,
     val recipe: FilmRecipe? = null,
+    val recipeId: String? = null,
+    val recipeName: String? = null,
 ) {
-    val look get() = FilmLook(profile, recipe)
+    val look get() = FilmLook(profile, recipe, recipeId, recipeName)
 }

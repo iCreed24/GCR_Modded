@@ -31,6 +31,6 @@ data class FilmRecipe(
 }
 
 /** Full immutable rendering identity; old preview frames cannot masquerade as a new recipe. */
-data class FilmLook(val profile: FilmSimulation, val recipe: FilmRecipe? = null) {
+data class FilmLook(val profile: FilmSimulation, val recipe: FilmRecipe? = null, val recipeId: String? = null, val recipeName: String? = null) {
     val software get() = profile.software
 }

@@ -51,6 +51,12 @@ import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FrameInfo
 import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.FilmLook
+import com.simoneluconi.gccamera.camera.FilmRecipe
+import com.simoneluconi.gccamera.camera.NamedFilmRecipe
+import com.simoneluconi.gccamera.camera.RecipeLibrary
+import com.simoneluconi.gccamera.settings.RecipeStore
+import com.simoneluconi.gccamera.settings.RecipeJson
+import java.io.ByteArrayOutputStream
 import com.simoneluconi.gccamera.camera.LiveStatus
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotInfo
@@ -103,6 +109,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var filmSaveBitmap: Bitmap? = null
     private var filmBitmapLook: FilmLook? = null
     private var recipeDialog: android.app.AlertDialog? = null
+    private var libraryDialog: android.app.Dialog? = null
+    private var libraryActionDialog: android.app.AlertDialog? = null
+    private lateinit var recipeStore: RecipeStore
+    private var recipes = RecipeLibrary()
+    private var pendingRecipeExport: String? = null
     // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
     private val expireFilmPreview = Runnable {
         if (resumed && !captureHold && filmPreview.visibility == View.VISIBLE) {
@@ -181,6 +192,16 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
         prefs = Prefs(this)
         shot = prefs.loadShot()
+        recipeStore = RecipeStore(prefs.sp)
+        val loaded = recipeStore.load(shot.recipe, getString(R.string.library_my_recipe))
+        recipes = loaded.library
+        val personal = recipes.find(shot.recipeId) ?: recipes.recipes.firstOrNull()
+        shot = if (personal != null) shot.copy(recipe=personal.recipe, recipeId=personal.id, recipeName=personal.name)
+            else shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film, recipeId=null, recipeName=null)
+        prefs.saveShot(shot)
+        if (loaded.recovered) Toast.makeText(this,R.string.library_recovered,Toast.LENGTH_LONG).show()
+        if (loaded.saveFailed) Toast.makeText(this,R.string.library_save_failed,Toast.LENGTH_LONG).show()
+        pendingRecipeExport=savedInstanceState?.getString("pendingRecipeExport")
         controller = CameraController(this)
         storage = StorageTarget(this)
         writer = PhotoWriter.get(applicationContext)
@@ -350,6 +371,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     override fun onPause() {
         resumed = false
         recipeDialog?.dismiss()
+        libraryDialog?.dismiss()
+        libraryActionDialog?.dismiss()
         clearFilmPreview()
         cancelCountdown()
         hideQuickMenu()
@@ -533,7 +556,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     override fun onFilmApplyFailed(requested: FilmLook, previous: FilmLook) {
         if (shot.filmLook == requested) {
             recipeDialog?.dismiss()
-            setShot(shot.copy(film = previous.profile, recipe = previous.recipe ?: shot.recipe))
+            setShot(shot.copy(film = previous.profile, recipe = previous.recipe ?: shot.recipe,
+                recipeId = if(previous.profile==FilmSimulation.CUSTOM) previous.recipeId else shot.recipeId,
+                recipeName = if(previous.profile==FilmSimulation.CUSTOM) previous.recipeName else shot.recipeName))
         }
         Toast.makeText(this, R.string.toast_film_rejected, Toast.LENGTH_SHORT).show()
     }
@@ -582,7 +607,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun requestCapture() {
-        if (recipeDialog != null) return
+        if (recipeDialog != null || libraryDialog != null || libraryActionDialog != null) return
         if (writer.filmBusy()) {
             Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
         } else controller.capture(shot.filmLook)
@@ -617,47 +642,226 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         filmPreview.visibility = View.GONE
     }
 
-    private fun showFilmLibrary() {
-        val films = caps?.films?.available ?: return
-        val selected = films.indexOf(shot.film).coerceAtLeast(0)
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.qm_film)
-            .setSingleChoiceItems(films.map(::filmLabel).toTypedArray(), selected) { dialog, which ->
-                dialog.dismiss()
-                if (films[which] == FilmSimulation.CUSTOM) showRecipeEditor()
-                else setShot(shot.copy(film = films[which]))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun notifyRecipe(id: Int) = Toast.makeText(this,id,Toast.LENGTH_SHORT).show()
+
+    private fun saveLibrary(next: RecipeLibrary): Boolean {
+        val saved=runCatching { recipeStore.save(next) }.getOrDefault(false)
+        if (saved) recipes=next else notifyRecipe(R.string.library_save_failed)
+        return saved
     }
 
-    private fun showRecipeEditor() {
+    private fun selectRecipe(entry: NamedFilmRecipe, persist: Boolean = true) {
+        setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=entry.recipe,recipeId=entry.id,recipeName=entry.name),persist)
+    }
+
+    private fun baseFilm(base: Int) = listOf(FilmSimulation.STANDARD,FilmSimulation.MONO_CLASSIC,
+        FilmSimulation.MONO_CONTRAST,FilmSimulation.NEGATIVE_PASTEL,FilmSimulation.CINEMA_SOFT)[base]
+
+    private fun showFilmLibrary() {
+        val films = caps?.films?.available ?: return
+        if (recipeDialog!=null || libraryDialog!=null || captureHold || writer.filmBusy() || !resumed) return
+        cancelCountdown(); hideReview(); hideQuickMenu(); releaseZoom()
+        if (halfPressed) halfRelease()
+        val dialog=FilmLibraryDialog.create(this,recipes.ordered(),films.filter { it!=FilmSimulation.CUSTOM },
+            shot.film,shot.recipeId,::filmLabel,{ filmLabel(baseFilm(it)) },
+            onSelect={ selectRecipe(it) },onPreset={ setShot(shot.copy(film=it)) },
+            onManage={ showRecipeActions(it) },onNew={ showRecipeEditor(null) },onImport={ importRecipe() })
+        libraryDialog=dialog
+        dialog.setOnDismissListener { if(libraryDialog===dialog) libraryDialog=null }
+        dialog.show()
+        FilmLibraryDialog.position(dialog,this)
+    }
+
+    private fun showRecipeEditor(entry: NamedFilmRecipe?) {
         if (recipeDialog != null || captureHold || writer.filmBusy() || caps == null || !resumed) return
-        cancelCountdown()
-        hideReview()
-        releaseZoom()
+        if (entry==null && recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) { notifyRecipe(R.string.library_full); return }
+        cancelCountdown(); hideReview(); releaseZoom()
         if (halfPressed) halfRelease()
         val original = shot
+        val initial=entry?.recipe ?: FilmRecipe()
+        val name=entry?.name ?: recipes.suggestName(getString(R.string.library_my_recipe))
         var committed = false
-        val bases = listOf(FilmSimulation.STANDARD, FilmSimulation.MONO_CLASSIC,
-            FilmSimulation.MONO_CONTRAST, FilmSimulation.NEGATIVE_PASTEL, FilmSimulation.CINEMA_SOFT)
         val kelvins = listOf(0) + (3000..10000 step 100).filter { caps?.films?.supportsKelvin(it) == true }
-        val dialog = RecipeEditor.create(this, original.recipe, bases.map(::filmLabel), kelvins,
-            onChange = { recipe -> setShot(shot.copy(film = FilmSimulation.CUSTOM, recipe = recipe), persist = false) },
-            onApply = { recipe ->
-                committed = true
-                setShot(shot.copy(film = FilmSimulation.CUSTOM, recipe = recipe))
-                prefs.saveShot(shot) // last slider change may already be active
+        // Unsupported imported Kelvin must remain stored unless the user edits it.
+        val availableKelvins = (kelvins + initial.kelvin).distinct().sorted()
+        val dialog = RecipeEditor.create(this, initial, name, (0..4).map { filmLabel(baseFilm(it)) }, availableKelvins,
+            onChange = { recipe -> setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=recipe,
+                recipeId=entry?.id,recipeName=name),persist=false) },
+            onApply = { newName, recipe ->
+                if (!recipes.canName(newName,entry?.id)) {
+                    notifyRecipe(R.string.library_name_invalid)
+                    false
+                } else {
+                    val (next, saved) = if(entry==null) recipes.add(newName,recipe)
+                        else recipes.update(entry.id,newName,recipe).let { it to it.find(entry.id)!! }
+                    if(saveLibrary(next)) {
+                        committed=true
+                        selectRecipe(saved,false)
+                        prefs.saveShot(shot)
+                        true
+                    } else false
+                }
             },
         )
         recipeDialog = dialog
         dialog.setOnDismissListener {
-            recipeDialog = null
-            if (!committed) setShot(shot.copy(film = original.film, recipe = original.recipe), persist = false)
+            if (recipeDialog===dialog) recipeDialog = null
+            if (!committed) setShot(shot.copy(film=original.film,recipe=original.recipe,recipeId=original.recipeId,
+                recipeName=original.recipeName), persist=false)
         }
-        setShot(shot.copy(film = FilmSimulation.CUSTOM), persist = false)
+        setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=initial,recipeId=entry?.id,recipeName=name),persist=false)
         dialog.show()
         RecipeEditor.position(dialog, this)
+    }
+
+    private fun trackLibraryAction(dialog: android.app.AlertDialog) {
+        libraryActionDialog=dialog
+        dialog.setOnDismissListener { if(libraryActionDialog===dialog) libraryActionDialog=null }
+        dialog.show()
+    }
+
+    private fun showRecipeActions(entry: NamedFilmRecipe) {
+        val options=intArrayOf(R.string.library_edit,R.string.library_rename,R.string.library_duplicate,
+            if(entry.favorite) R.string.library_unfavorite else R.string.library_favorite,
+            R.string.library_export,R.string.library_share,R.string.library_delete)
+        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+            .setTitle(entry.name).setItems(options.map { getString(it) }.toTypedArray()) { _, which ->
+                when(which) {
+                    0 -> showRecipeEditor(entry)
+                    1 -> renameRecipe(entry)
+                    2 -> {
+                        if(recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) notifyRecipe(R.string.library_full)
+                        else {
+                            val (next,copy)=recipes.add(recipes.suggestName(entry.name),entry.recipe)
+                            if(saveLibrary(next)) selectRecipe(copy)
+                        }
+                    }
+                    3 -> { if(saveLibrary(recipes.toggleFavorite(entry.id))) notifyRecipe(R.string.library_updated) }
+                    4 -> exportRecipe(entry)
+                    5 -> shareRecipe(entry)
+                    6 -> confirmDeleteRecipe(entry)
+                }
+            }.setNegativeButton(android.R.string.cancel,null).create()
+        trackLibraryAction(dialog)
+    }
+
+    private fun renameRecipe(entry: NamedFilmRecipe) {
+        val context=android.view.ContextThemeWrapper(this,R.style.Theme_GcCamera_FilmDialog)
+        val input=android.widget.EditText(context).apply {
+            setSingleLine(true); filters=arrayOf(android.text.InputFilter.LengthFilter(RecipeLibrary.MAX_NAME))
+            setText(entry.name); selectAll()
+        }
+        val dialog=android.app.AlertDialog.Builder(context).setTitle(R.string.library_rename).setView(input)
+            .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name=input.text.toString()
+                if(!recipes.canName(name,entry.id)) notifyRecipe(R.string.library_name_invalid)
+                else {
+                    val next=recipes.update(entry.id,name,entry.recipe)
+                    if(saveLibrary(next)) {
+                        if(shot.recipeId==entry.id) setShot(shot.copy(recipeName=next.find(entry.id)!!.name))
+                        dialog.dismiss()
+                    }
+                }
+            }
+        }
+        trackLibraryAction(dialog)
+    }
+
+    private fun confirmDeleteRecipe(entry: NamedFilmRecipe) {
+        trackLibraryAction(android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+            .setTitle(R.string.library_delete).setMessage(getString(R.string.library_delete_confirm,entry.name))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.library_delete) { _, _ ->
+                if(saveLibrary(recipes.remove(entry.id)) && shot.recipeId==entry.id) {
+                    val replacement=recipes.recipes.firstOrNull()
+                    setShot(shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film,
+                        recipe=replacement?.recipe ?: FilmRecipe(),recipeId=replacement?.id,recipeName=replacement?.name))
+                }
+            }.create())
+    }
+
+    private fun importRecipe() {
+        if(recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) { notifyRecipe(R.string.library_full); return }
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type="*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/json","text/plain","application/octet-stream"))
+            }, RECIPE_IMPORT)
+        } catch (_:ActivityNotFoundException) { notifyRecipe(R.string.library_no_picker) }
+    }
+
+    private fun exportRecipe(entry: NamedFilmRecipe) {
+        pendingRecipeExport=RecipeJson.export(entry)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type="application/json"
+                putExtra(Intent.EXTRA_TITLE,entry.name.replace(Regex("[^a-zA-Z0-9 _-]"),"_")+".json")
+            }, RECIPE_EXPORT)
+        } catch (_:ActivityNotFoundException) {
+            pendingRecipeExport=null; notifyRecipe(R.string.library_no_picker)
+        }
+    }
+
+    private fun shareRecipe(entry: NamedFilmRecipe) {
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type="text/plain"; putExtra(Intent.EXTRA_TEXT,RecipeJson.export(entry))
+            },getString(R.string.library_share)))
+        } catch (_:ActivityNotFoundException) { notifyRecipe(R.string.library_no_picker) }
+    }
+
+    override fun onSaveInstanceState(state: Bundle) {
+        state.putString("pendingRecipeExport",pendingRecipeExport)
+        super.onSaveInstanceState(state)
+    }
+
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=RECIPE_IMPORT && requestCode!=RECIPE_EXPORT) return
+        val exported=pendingRecipeExport
+        if(requestCode==RECIPE_EXPORT) pendingRecipeExport=null
+        val uri=data?.data
+        if(resultCode!=RESULT_OK || uri==null) return
+        decoder.execute {
+            if(requestCode==RECIPE_IMPORT) {
+                val result=runCatching {
+                    val bytes=contentResolver.openInputStream(uri)?.use { stream ->
+                        val out=ByteArrayOutputStream()
+                        val buffer=ByteArray(2048)
+                        while(true) {
+                            val n=stream.read(buffer)
+                            if(n<0) break
+                            require(out.size()+n<=RecipeJson.MAX_IMPORT_BYTES)
+                            out.write(buffer,0,n)
+                        }
+                        out.toByteArray()
+                    } ?: error("empty document")
+                    RecipeJson.decodeExport(bytes.toString(Charsets.UTF_8))
+                }
+                main.post {
+                    if(isFinishing || isDestroyed) return@post
+                    val pair=result.getOrNull()
+                    if(pair==null) notifyRecipe(R.string.library_import_failed)
+                    else if(recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) notifyRecipe(R.string.library_full)
+                    else {
+                        val (next,entry)=recipes.add(recipes.suggestName(pair.first),pair.second)
+                        if(saveLibrary(next)) {
+                            if(recipeDialog==null && !captureHold && !writer.filmBusy()) {
+                                selectRecipe(entry); notifyRecipe(R.string.library_imported)
+                            } else notifyRecipe(R.string.library_import_saved)
+                        }
+                    }
+                }
+            } else {
+                val ok=runCatching {
+                    require(exported!=null)
+                    contentResolver.openOutputStream(uri,"w")?.use { it.write(exported.toByteArray(Charsets.UTF_8)) }
+                        ?: error("no output stream")
+                }.isSuccess
+                main.post { if(!isFinishing && !isDestroyed) notifyRecipe(if(ok) R.string.library_exported else R.string.library_export_failed) }
+            }
+        }
     }
 
     override fun onHistogram() {
@@ -1142,7 +1346,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun onQuickChange(key: String, value: String) {
         if (key == "film" && value == FilmSimulation.CUSTOM.id) {
             hideQuickMenu()
-            showRecipeEditor()
+            showFilmLibrary()
             return
         }
         val wasBracket = shot.drive == "aeb" || shot.drive == "hdr"
@@ -1394,7 +1598,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val on = shot.raw && (caps == null || caps?.rawLayout != null)
         status.format = getString(if (on) R.string.format_jpeg_raw else R.string.format_jpeg)
         status.film = ""
-        filmButton.text = if (shot.film == FilmSimulation.STANDARD) getString(R.string.film_button) else filmLabel(shot.film)
+        filmButton.text = getString(R.string.library_chip, if(shot.film==FilmSimulation.CUSTOM) shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film))
         status.shotsLeft = target?.freeBytes()?.let { (it / shotBytes()).toInt() } ?: -1
         status.invalidate()
     }
@@ -1620,6 +1824,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     companion object {
+        private const val RECIPE_IMPORT=861
+        private const val RECIPE_EXPORT=862
         private const val TAG = "GcCamera"
         private const val EXTRA_ZOOM = "zoom"
         private const val ACTION_TEST_SHOT = "com.simoneluconi.gccamera.TEST_SHOT"

@@ -173,6 +173,8 @@ data class ShotSettings(
     val whiteBalance: String = Camera.Parameters.WHITE_BALANCE_AUTO,
     val film: FilmSimulation = FilmSimulation.STANDARD,
     val recipe: FilmRecipe = FilmRecipe(),
+    val recipeId: String? = null,
+    val recipeName: String? = null,
     val metering: String = "center",
     val ois: Boolean = true,
     val aspect: String = "4:3",
@@ -190,7 +192,8 @@ data class ShotSettings(
     /** Let the ISP light the AF assist lamp when it focuses in low light (a setting, not a shot choice). */
     val afLamp: Boolean = true,
 ) {
-    val filmLook get() = FilmLook(film, recipe.takeIf { film == FilmSimulation.CUSTOM })
+    val filmLook get() = if (film == FilmSimulation.CUSTOM) FilmLook(film, recipe, recipeId, recipeName)
+        else FilmLook(film)
 }
 
 /** What the ISP used for the last shot (the exif-* parameters). */

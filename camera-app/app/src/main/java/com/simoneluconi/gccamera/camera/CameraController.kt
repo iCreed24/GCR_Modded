@@ -299,11 +299,11 @@ class CameraController(private val listener: Listener) {
             return@post
         }
         // Recipe sliders change software only. Avoid resetting ISP parameters for each step.
-        if (!settingsPending && old.film == FilmSimulation.CUSTOM && s.copy(recipe = old.recipe) == old &&
+        if (!settingsPending && old.film == FilmSimulation.CUSTOM && s.copy(recipe = old.recipe, recipeId = old.recipeId, recipeName = old.recipeName) == old &&
             old.recipe.kelvin == s.recipe.kelvin &&
             appliedFilm?.look == old.filmLook) {
             if (old.recipe != s.recipe) resetPreviewMetrics()
-            appliedFilm = appliedFilm?.copy(recipe = s.recipe)
+            appliedFilm = appliedFilm?.copy(recipe = s.recipe, recipeId = s.recipeId, recipeName = s.recipeName)
             return@post
         }
         applySettings(cam)
@@ -1032,7 +1032,7 @@ class CameraController(private val listener: Listener) {
         p.exposureCompensation = if (s.pasm.userEv) s.ev.coerceIn(c.evMin, c.evMax) else 0
         if (s.flash in c.flashModes) p.flashMode = s.flash
         if (s.focus in c.focusModes) p.focusMode = s.focus
-        val film = c.films.resolve(s.film, s.whiteBalance, s.recipe)
+        val film = c.films.resolve(s.film, s.whiteBalance, s.recipe, s.recipeId, s.recipeName)
         film.controls.forEach { (key, value) -> p.set(key, value) }
         film.kelvin?.let { p.set("wb-kelvin", it) }
         film.whiteBalance?.let { p.whiteBalance = it }

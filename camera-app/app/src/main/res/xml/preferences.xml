@@ -77,7 +77,7 @@
 
     <PreferenceScreen app:key="tab_display">
         <ListPreference
-            app:defaultValue="light"
+            app:defaultValue="dark"
             app:entries="@array/theme_entries"
             app:entryValues="@array/theme_values"
             app:iconSpaceReserved="false"

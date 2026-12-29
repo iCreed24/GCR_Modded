@@ -2,6 +2,11 @@ package com.simoneluconi.gccamera.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.view.ContextThemeWrapper
+import android.widget.EditText
+import android.text.InputFilter
+import android.graphics.Typeface
+import android.view.inputmethod.EditorInfo
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -19,24 +24,34 @@ import com.simoneluconi.gccamera.camera.FilmRecipe
 /** A compact landscape side panel: the other half of the viewfinder stays visible. */
 internal object RecipeEditor {
     fun create(
-        activity: Activity, initial: FilmRecipe, baseLabels: List<String>, kelvins: List<Int>,
-        onChange: (FilmRecipe) -> Unit, onApply: (FilmRecipe) -> Unit,
+        activity: Activity, initial: FilmRecipe, initialName: String, baseLabels: List<String>, kelvins: List<Int>,
+        onChange: (FilmRecipe) -> Unit, onApply: (String, FilmRecipe) -> Boolean,
     ): AlertDialog {
+        val themed = ContextThemeWrapper(activity, R.style.Theme_GcCamera_FilmDialog)
         val dp = activity.resources.displayMetrics.density
-        val body = LinearLayout(activity).apply {
+        val body = LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((12*dp).toInt(), 0, (12*dp).toInt(), (8*dp).toInt())
         }
-        fun text(id: Int) = TextView(activity).apply { setText(id); body.addView(this) }
+        fun text(id: Int) = TextView(themed).apply {
+            setText(id); textSize=12f; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            setPadding(0,(6*dp).toInt(),0,0); body.addView(this)
+        }
+        text(R.string.library_name)
+        val name = EditText(themed).apply {
+            setSingleLine(true); filters=arrayOf(InputFilter.LengthFilter(40))
+            imeOptions=EditorInfo.IME_ACTION_DONE; setText(initialName); textSize=17f
+        }
+        body.addView(name)
         text(R.string.recipe_base)
-        val base = Spinner(activity).apply {
-            adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, baseLabels)
+        val base = Spinner(themed).apply {
+            adapter = ArrayAdapter(themed, android.R.layout.simple_spinner_dropdown_item, baseLabels)
             setSelection(initial.base)
         }
         body.addView(base)
         val selectedKelvinIndex = kelvins.indexOf(initial.kelvin).coerceAtLeast(0)
-        val wb = Spinner(activity).apply {
-            adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item,
+        val wb = Spinner(themed).apply {
+            adapter = ArrayAdapter(themed, android.R.layout.simple_spinner_dropdown_item,
                 kelvins.map { if (it == 0) activity.getString(R.string.recipe_wb_follow) else activity.getString(R.string.wb_fixed_kelvin, it) })
             setSelection(selectedKelvinIndex)
         }
@@ -74,7 +89,7 @@ internal object RecipeEditor {
         }
         for (i in labels.indices) {
             captions += text(labels[i])
-            val slider = SeekBar(activity).apply {
+            val slider = SeekBar(themed).apply {
                 max = if (i == 6) 4 else 8
                 progress = values[i+1] + if (i == 6) 0 else 4
                 contentDescription = activity.getString(labels[i])
@@ -102,15 +117,20 @@ internal object RecipeEditor {
         }
         // Initialize captions without relying on spinner layout.
         publish()
-        val scroll = ScrollView(activity).apply { addView(body) }
-        val dialog = AlertDialog.Builder(activity)
+        val scroll = ScrollView(themed).apply { addView(body) }
+        val dialog = AlertDialog.Builder(themed)
             .setTitle(R.string.film_custom)
             .setView(scroll)
-            .setPositiveButton(R.string.recipe_apply) { _, _ -> publish(); onApply(current) }
+            .setPositiveButton(R.string.library_save, null)
             .setNegativeButton(android.R.string.cancel, null)
             .setNeutralButton(R.string.recipe_reset, null)
             .create()
         dialog.setOnShowListener {
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                publish()
+                if (onApply(name.text.toString(),current)) dialog.dismiss()
+            }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 selectedBase = 0
                 selectedKelvin = 0
@@ -134,7 +154,7 @@ internal object RecipeEditor {
             setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
             val width = activity.window.decorView.width.takeIf { it > 0 }
                 ?: activity.resources.displayMetrics.widthPixels
-            setLayout((width * 0.50).toInt(), WindowManager.LayoutParams.MATCH_PARENT)
+            setLayout((width * 0.53).toInt(), WindowManager.LayoutParams.MATCH_PARENT)
         }
     }
 }

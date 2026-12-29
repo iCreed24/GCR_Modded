@@ -62,10 +62,10 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val border = strokePaint(R.color.outline, 1f)
     private val labelPaint = textPaint(11f, R.color.on_surface_muted)
     private val labelCentred = textPaint(11f, R.color.on_surface_muted, false, Paint.Align.CENTER)
-    private val valuePaint = textPaint(17f, R.color.on_surface, true, Paint.Align.RIGHT)
+    private val valuePaint = textPaint(19f, R.color.on_surface, true, Paint.Align.RIGHT)
     private val valueMuted = textPaint(17f, R.color.on_surface_muted, false, Paint.Align.RIGHT)
-    private val valueCentred = textPaint(17f, R.color.on_surface, true, Paint.Align.CENTER)
-    private val valueMutedCentred = textPaint(17f, R.color.on_surface_muted, false, Paint.Align.CENTER)
+    private val valueCentred = textPaint(21f, R.color.on_surface, true, Paint.Align.CENTER)
+    private val valueMutedCentred = textPaint(21f, R.color.on_surface_muted, false, Paint.Align.CENTER)
     private val chevron = textPaint(15f, R.color.accent, true, Paint.Align.CENTER)
     private val rect = RectF()
     private val radius = dp(10f)
@@ -88,6 +88,25 @@ class ValueRowView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     private fun drawRow(c: Canvas, w: Float, h: Float) {
+        // Large central exposure readout with separate label; compact fallback
+        // when a smaller display leaves insufficient row height.
+        if (h >= dp(42f)) {
+            val cx=w/2
+            c.drawText(label,cx,centreBaseline(labelCentred,h*.25f),labelCentred)
+            val p=if(active) valueCentred else valueMutedCentred
+            val vy=h*.66f
+            val room=w-dp(if(active) 38f else 12f)
+            val scale=(room/p.measureText(value).coerceAtLeast(1f)).coerceIn(.4f,1f)
+            c.save(); c.scale(scale,scale,cx,vy)
+            c.drawText(value,cx,centreBaseline(p,vy),p)
+            c.restore()
+            valueCentre=cx
+            if(active) {
+                c.drawText("‹",dp(12f),centreBaseline(chevron,vy),chevron)
+                c.drawText("›",w-dp(12f),centreBaseline(chevron,vy),chevron)
+            }
+            return
+        }
         val pad = dp(10f)
         val cy = h / 2
         c.drawText(label, pad, centreBaseline(labelPaint, cy), labelPaint)

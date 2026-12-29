@@ -86,6 +86,8 @@ class Prefs(private val context: Context) {
             whiteBalance = sp.getString(S_WB, d.whiteBalance)!!,
             film = FilmSimulation.of(sp.getString(S_FILM, null)),
             recipe = FilmRecipe.decode(sp.getString(S_RECIPE, null)),
+            recipeId = sp.getString(S_RECIPE_ID, null),
+            recipeName = sp.getString(S_RECIPE_NAME, null),
             metering = sp.getString(S_METERING, d.metering)!!,
             ois = sp.getBoolean(S_OIS, d.ois),
             aspect = sp.getString(S_ASPECT, d.aspect)!!,
@@ -116,6 +118,8 @@ class Prefs(private val context: Context) {
             .putString(S_WB, s.whiteBalance)
             .putString(S_FILM, s.film.id)
             .putString(S_RECIPE, s.recipe.encode())
+            .putString(S_RECIPE_ID, s.recipeId)
+            .putString(S_RECIPE_NAME, s.recipeName)
             .putString(S_METERING, s.metering)
             .putBoolean(S_OIS, s.ois)
             .putString(S_ASPECT, s.aspect)
@@ -129,7 +133,7 @@ class Prefs(private val context: Context) {
 
     /** The app's own day/night choice; Android keeps it per app and recreates activities. */
     fun applyTheme() {
-        val mode = when (sp.getString(THEME, "light")) {
+        val mode = when (sp.getString(THEME, "dark")) {
             "dark" -> UiModeManager.MODE_NIGHT_YES
             "system" -> UiModeManager.MODE_NIGHT_AUTO
             else -> UiModeManager.MODE_NIGHT_NO
@@ -181,6 +185,8 @@ class Prefs(private val context: Context) {
         private const val S_WB = "s_wb"
         private const val S_FILM = "s_film"
         private const val S_RECIPE = "s_film_recipe"
+        private const val S_RECIPE_ID = "s_film_recipe_id"
+        private const val S_RECIPE_NAME = "s_film_recipe_name"
         private const val S_METERING = "s_metering"
         private const val S_OIS = "s_ois"
         private const val S_ASPECT = "s_aspect"

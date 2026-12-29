@@ -70,6 +70,8 @@ import com.simoneluconi.gccamera.storage.PhotoWriter
 import com.simoneluconi.gccamera.storage.SaveService
 import com.simoneluconi.gccamera.storage.ShotMeta
 import com.simoneluconi.gccamera.storage.StorageTarget
+import com.simoneluconi.gccamera.ui.widget.ExposureWheelView
+import com.simoneluconi.gccamera.ui.widget.NegativeTabView
 import com.simoneluconi.gccamera.ui.widget.ExposureMeterView
 import com.simoneluconi.gccamera.ui.widget.HistogramView
 import com.simoneluconi.gccamera.ui.widget.ModeSelectorView
@@ -101,7 +103,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var preview: SurfaceView
     private lateinit var review: ImageView
     private lateinit var filmPreview: ImageView
-    private lateinit var filmButton: TextView
+    private lateinit var filmButton: NegativeTabView
     private lateinit var filmSavingLabel: TextView
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
@@ -131,6 +133,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var rowShutter: ValueRowView
     private lateinit var rowAperture: ValueRowView
     private lateinit var rowIso: ValueRowView
+    private lateinit var exposureWheel: ExposureWheelView
+    private var wheelTarget: ValueRowView? = null
+    private var wheelMode: Pasm? = null
     private lateinit var meter: ExposureMeterView
     private lateinit var histogram: HistogramView
     private lateinit var btnFlash: TextView
@@ -225,6 +230,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         rowShutter = findViewById(R.id.row_shutter)
         rowAperture = findViewById(R.id.row_aperture)
         rowIso = findViewById(R.id.row_iso)
+        exposureWheel = findViewById(R.id.exposure_wheel)
         meter = findViewById(R.id.meter)
         histogram = findViewById(R.id.histogram)
         btnFlash = findViewById(R.id.btn_flash)
@@ -244,6 +250,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         rowShutter.onStep = ::stepShutter
         rowAperture.onStep = ::stepAperture
         rowIso.onStep = ::stepIso
+        rowShutter.onSelect = { selectWheel(rowShutter) }
+        rowAperture.onSelect = { selectWheel(rowAperture) }
+        rowIso.onSelect = { selectWheel(rowIso) }
+        exposureWheel.onStep = { n -> wheelTarget?.takeIf { it.active }?.onStep?.invoke(n) }
         meter.onSet = ::setEv
         mode.onSelect = { i -> caps?.let { c -> setShot(normalise(shot.copy(pasm = c.pasmModes[i]), c)) } }
         btnFlash.setOnClickListener { cycleFlash() }
@@ -1088,6 +1098,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 rowShutter.contentRotation = a
                 rowAperture.contentRotation = a
                 rowIso.contentRotation = a
+                filmButton.contentRotation = a
+                exposureWheel.contentRotation = a
                 meter.contentRotation = a
             }
             start()
@@ -1429,8 +1441,32 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             iso?.toString() ?: getString(R.string.iso_auto)
         }
 
+        if(wheelMode!=p || wheelTarget?.active!=true) {
+            wheelMode=p
+            wheelTarget=when {
+                rowShutter.active -> rowShutter
+                rowAperture.active -> rowAperture
+                rowIso.active -> rowIso
+                else -> null
+            }
+        }
+        refreshWheel()
         meter.interactive = p.userEv
         refreshMeter()
+    }
+
+    private fun selectWheel(row: ValueRowView) {
+        if(!row.active) return
+        wheelTarget=row
+        refreshWheel()
+    }
+
+    private fun refreshWheel() {
+        val selected=wheelTarget?.takeIf { it.active }
+        rowShutter.wheelSelected=selected===rowShutter
+        rowAperture.wheelSelected=selected===rowAperture
+        rowIso.wheelSelected=selected===rowIso
+        exposureWheel.setTarget(selected?.label.orEmpty(),selected?.value.orEmpty(),selected!=null)
     }
 
     private fun refreshMeter() {
@@ -1598,7 +1634,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val on = shot.raw && (caps == null || caps?.rawLayout != null)
         status.format = getString(if (on) R.string.format_jpeg_raw else R.string.format_jpeg)
         status.film = ""
-        filmButton.text = getString(R.string.library_chip, if(shot.film==FilmSimulation.CUSTOM) shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film))
+        filmButton.text = if(shot.film==FilmSimulation.CUSTOM) shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film)
         status.shotsLeft = target?.freeBytes()?.let { (it / shotBytes()).toInt() } ?: -1
         status.invalidate()
     }

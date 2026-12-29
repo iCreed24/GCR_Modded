@@ -235,4 +235,9 @@
     <string name="library_new_short">+ New</string>
     <string name="library_done">Done</string>
     <string name="library_loaded">Loaded: %1$s</string>
+    <string name="film_roll_label">FILM ROLL</string>
+    <string name="film_roll_access">Film roll: %1$s. Browse film looks.</string>
+    <string name="wheel_description">%1$s: %2$s</string>
+    <string name="wheel_auto">Automatic exposure</string>
+    <string name="wheel_auto_short">AUTO</string>
 </resources>

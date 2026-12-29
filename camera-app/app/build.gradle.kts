@@ -11,7 +11,7 @@ android {
         // Built for one device: the EK-GC100 on LineageOS 21 (Android 14)
         minSdk = 34
         targetSdk = 34
-        versionCode = 8
+        versionCode = 9
         versionName = "0.1.0"
         manifestPlaceholders["cameraAppLabel"] = "@string/app_name"
         ndk { abiFilters += "armeabi-v7a" }
@@ -37,7 +37,7 @@ android {
         create("filmTrial") {
             initWith(getByName("release"))
             applicationIdSuffix = ".films"
-            versionNameSuffix = "-films-v1.5.1"
+            versionNameSuffix = "-films-v1.6"
             matchingFallbacks += listOf("release")
             manifestPlaceholders["cameraAppLabel"] = "GC Camera Films"
         }

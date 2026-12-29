@@ -19,14 +19,14 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.NamedFilmRecipe
 
-/** A shelf of original, color-coded film canisters. No per-frame work or image assets. */
+/** Thumb-side continuous negative strip. Frames identify looks, not simulated sample photos. */
 internal object FilmLibraryDialog {
     private val ink = Color.rgb(244,239,226)
     private val muted = Color.rgb(182,176,160)
@@ -74,12 +74,15 @@ internal object FilmLibraryDialog {
         var savedTab=selected?.isSaved==true
 
         val header=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
-        val scroll=HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled=true
+        val scroll=ScrollView(activity).apply {
+            isVerticalScrollBarEnabled=true
             isFillViewport=false
         }
-        val shelf=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
-        scroll.addView(shelf,android.widget.FrameLayout.LayoutParams(-2,-1))
+        val shelf=LinearLayout(activity).apply {
+            orientation=LinearLayout.VERTICAL
+            background=ColorDrawable(0xff624a32.toInt())
+        }
+        scroll.addView(shelf,android.widget.FrameLayout.LayoutParams(-1,-2))
         val foot=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
         val activeName=txt("",12f,amber,true).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
         val manage=action("⋯") { selected?.recipe?.let { dialog.dismiss(); onManage(it) } }
@@ -96,9 +99,10 @@ internal object FilmLibraryDialog {
         fun refreshCards() {
             buttons.forEach { (stock,card) ->
                 val active=stock==selected
-                card.background=shape(if(active) 0xff413321.toInt() else surface,if(active) amber else edge)
+                card.background=ColorDrawable(0xff624a32.toInt())
                 card.isSelected=active
-                (card.getChildAt(0) as CanisterView).loaded=active
+                val frame=card.getChildAt(1)
+                frame.background=shape(if(active) 0xff413321.toInt() else dark,if(active) amber else edge,1)
             }
             refreshFooter()
         }
@@ -106,21 +110,34 @@ internal object FilmLibraryDialog {
             buttons.clear()
             shelf.removeAllViews()
             val entries=if(savedTab) personal else looks
-            if(entries.isEmpty()) shelf.addView(txt(string(R.string.library_empty),13f,muted).apply {
-                setPadding(dp(12),0,dp(12),0)
-            },LinearLayout.LayoutParams(-2,-1))
-            entries.forEach { stock ->
+            if(entries.isEmpty()) shelf.addView(txt(string(R.string.library_empty),13f,ink).apply {
+                gravity=Gravity.CENTER
+                setPadding(dp(12),dp(15),dp(12),dp(15))
+            },LinearLayout.LayoutParams(-1,-2))
+            entries.forEachIndexed { index, stock ->
                 val card=LinearLayout(activity).apply {
-                    orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
-                    setPadding(dp(2),dp(2),dp(2),dp(2))
+                    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
                     isFocusable=true
                     contentDescription=if(stock.isSaved) "${stock.name}, ${stock.detail}" else stock.name
                 }
-                card.addView(CanisterView(activity,stock.film,stock.recipe?.recipe?.base,stock.recipe?.favorite==true),
-                    LinearLayout.LayoutParams(-1,0,1f))
-                card.addView(txt(stock.name,12f,ink,true).apply {
-                    gravity=Gravity.CENTER; maxLines=2; ellipsize=TextUtils.TruncateAt.END
-                },LinearLayout.LayoutParams(-1,dp(30)))
+                card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(15),-1))
+                val frame=LinearLayout(activity).apply {
+                    orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL
+                    setPadding(dp(8),dp(4),dp(8),dp(4))
+                }
+                val filmMark=txt("%02d  ·  %s".format(index+1,
+                    if(stock.recipe?.favorite==true) "★" else if(stock.isSaved) string(R.string.library_recipes_short) else string(R.string.library_looks_short)),10f,stockColor(stock.film,stock.recipe?.recipe?.base),true)
+                frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
+                frame.addView(txt(stock.name,15f,ink,true).apply {
+                    maxLines=2; ellipsize=TextUtils.TruncateAt.END
+                },LinearLayout.LayoutParams(-1,-2))
+                if(stock.isSaved) frame.addView(txt(stock.detail,10f,muted).apply {
+                    maxLines=1; ellipsize=TextUtils.TruncateAt.END
+                },LinearLayout.LayoutParams(-1,-2))
+                card.addView(frame,LinearLayout.LayoutParams(0,-1,1f).apply {
+                    topMargin=dp(3); bottomMargin=dp(3)
+                })
+                card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(15),-1))
                 card.setOnClickListener {
                     selected=stock
                     stock.recipe?.let(onSelect) ?: onPreset(stock.film)
@@ -130,12 +147,12 @@ internal object FilmLibraryDialog {
                     card.setOnLongClickListener { dialog.dismiss(); onManage(recipe); true }
                 }
                 buttons.add(stock to card)
-                shelf.addView(card,LinearLayout.LayoutParams(dp(100),-1).apply { marginEnd=dp(5) })
+                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.isSaved) 78 else 66)))
             }
             refreshCards()
             scroll.post {
                 val card=buttons.firstOrNull { it.first==selected }?.second
-                scroll.scrollTo(if(card==null) 0 else card.left-(scroll.width-card.width)/2,0)
+                scroll.scrollTo(0,if(card==null) 0 else card.top-(scroll.height-card.height)/2)
             }
         }
         val looksButton=action(string(R.string.library_looks_short)) {}
@@ -149,17 +166,19 @@ internal object FilmLibraryDialog {
         }
         looksButton.setOnClickListener { savedTab=false; refreshTabs(); renderShelf() }
         savedButton.setOnClickListener { savedTab=true; refreshTabs(); renderShelf() }
-        header.addView(looksButton)
-        header.addView(savedButton,LinearLayout.LayoutParams(-2,-2).apply { marginStart=dp(4) })
-        header.addView(View(activity),LinearLayout.LayoutParams(0,1,1f))
-        header.addView(action(string(R.string.library_new_short)) { dialog.dismiss(); onNew() })
-        header.addView(action(string(R.string.library_import)) { dialog.dismiss(); onImport() },
-            LinearLayout.LayoutParams(-2,-2).apply { marginStart=dp(4) })
-        header.addView(action(string(R.string.library_done)) { dialog.dismiss() },
-            LinearLayout.LayoutParams(-2,-2).apply { marginStart=dp(4) })
+        header.addView(looksButton,LinearLayout.LayoutParams(0,dp(40),1f))
+        header.addView(savedButton,LinearLayout.LayoutParams(0,dp(40),1f).apply { marginStart=dp(4) })
+        val actions=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
+        fun addAction(view: View) {
+            actions.addView(view,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginStart=dp(2); marginEnd=dp(2) })
+        }
+        addAction(action(string(R.string.library_new_short)) { dialog.dismiss(); onNew() })
+        addAction(action(string(R.string.library_import)) { dialog.dismiss(); onImport() })
+        addAction(action(string(R.string.library_done)) { dialog.dismiss() })
         root.addView(header,LinearLayout.LayoutParams(-1,dp(40)))
-        root.addView(scroll,LinearLayout.LayoutParams(-1,dp(100)).apply { topMargin=dp(4) })
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(5) })
         root.addView(foot,LinearLayout.LayoutParams(-1,dp(40)))
+        root.addView(actions,LinearLayout.LayoutParams(-1,dp(42)))
         refreshTabs()
         renderShelf()
 
@@ -168,7 +187,7 @@ internal object FilmLibraryDialog {
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setGravity(Gravity.BOTTOM or Gravity.LEFT)
+            setGravity(Gravity.RIGHT or Gravity.CENTER_VERTICAL)
             setDecorFitsSystemWindows(false)
         }
         dialog.setOnKeyListener { _, key, _ -> key in listOf(KeyEvent.KEYCODE_CAMERA,KeyEvent.KEYCODE_FOCUS,KeyEvent.KEYCODE_ZOOM_IN,KeyEvent.KEYCODE_ZOOM_OUT) }
@@ -176,10 +195,16 @@ internal object FilmLibraryDialog {
     }
 
     fun position(dialog: Dialog, activity: Activity) {
-        val finder=activity.findViewById<View>(R.id.viewfinder)
-        val width=finder.width.takeIf { it>0 } ?: (activity.window.decorView.width*.75f).toInt()
+        val panel=activity.findViewById<View>(R.id.panel)
+        val decor=activity.window.decorView
+        val dp=activity.resources.displayMetrics.density
+        val width=maxOf(panel.width,(222*dp).toInt(),(decor.width*.36f).toInt()).coerceAtMost((decor.width*.48f).toInt())
+        val panelPos=IntArray(2); val decorPos=IntArray(2)
+        panel.getLocationOnScreen(panelPos); decor.getLocationOnScreen(decorPos)
+        val onLeft=panelPos[0]-decorPos[0]<decor.width/2
         dialog.window?.apply {
-            setLayout(width,WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity((if(onLeft) Gravity.LEFT else Gravity.RIGHT) or Gravity.CENTER_VERTICAL)
+            setLayout(width,decor.height)
             insetsController?.let {
                 it.hide(WindowInsets.Type.systemBars())
                 it.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -187,12 +212,7 @@ internal object FilmLibraryDialog {
         }
     }
 
-    /** Decorative canister label colors identify looks; they are not simulated sample photos. */
-    private class CanisterView(context: Context, film: FilmSimulation, base: Int?, private val favorite: Boolean) : View(context) {
-        private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface=Typeface.create("sans-serif-condensed",Typeface.BOLD)
-        }
-        private val band=when(film) {
+    private fun stockColor(film: FilmSimulation, base: Int?): Int = when(film) {
             FilmSimulation.STANDARD -> 0xff739492
             FilmSimulation.SOFT_PORTRAIT -> 0xffc49683
             FilmSimulation.GOLDEN_MEMORY -> 0xffdba345
@@ -206,56 +226,16 @@ internal object FilmLibraryDialog {
             FilmSimulation.CINEMA_SOFT -> 0xffbc967e
             FilmSimulation.CUSTOM -> when(base) { 1,2 -> 0xffb5b3ac; 3 -> 0xffb1bc91; 4 -> 0xffbc967e; else -> 0xffaa8dc3 }
         }.toInt()
-        private val mark=when(film) {
-            FilmSimulation.STANDARD -> "STD"
-            FilmSimulation.SOFT_PORTRAIT -> "SOFT"
-            FilmSimulation.GOLDEN_MEMORY -> "GOLD"
-            FilmSimulation.DOCUMENTARY -> "DOC"
-            FilmSimulation.VIVID_SLIDE -> "SLIDE"
-            FilmSimulation.CINEMA_NIGHT -> "NIGHT"
-            FilmSimulation.SILVER_FADE -> "FADE"
-            FilmSimulation.MONO_CLASSIC -> "B&W"
-            FilmSimulation.MONO_CONTRAST -> "B&W+"
-            FilmSimulation.NEGATIVE_PASTEL -> "PASTEL"
-            FilmSimulation.CINEMA_SOFT -> "CINE"
-            FilmSimulation.CUSTOM -> "RECIPE"
-        }
-        var loaded=false
-            set(value) { if(field!=value) { field=value; invalidate() } }
 
+    /** Each frame connects to the next through a continuous perforated film rail. */
+    private class SprocketRail(context: Context) : View(context) {
+        private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=dark }
         override fun onDraw(c: Canvas) {
-            super.onDraw(c)
-            val scale=minOf(width/100f,height/64f)
-            c.save()
-            c.translate((width-100f*scale)/2,(height-64f*scale)/2)
-            c.scale(scale,scale)
-            fun rect(l: Float,t: Float,r: Float,b: Float,color: Int,radius: Float=0f) {
-                paint.color=color
-                c.drawRoundRect(l,t,r,b,radius,radius,paint)
+            val w=width.toFloat(); val h=height.toFloat()
+            for(i in 0..3) {
+                val y=(i+.5f)*h/4
+                c.drawRoundRect(w*.24f,y-h*.055f,w*.76f,y+h*.055f,2f,2f,paint)
             }
-            // A stock cassette, metal rim and printed paper wrap, in a unique flat illustration.
-            if(loaded) {
-                rect(57f,24f,91f,49f,0xffa67b42.toInt(),2f)
-                for(x in 62..86 step 6) {
-                    rect(x.toFloat(),26f,x+3f,29f,dark)
-                    rect(x.toFloat(),44f,x+3f,47f,dark)
-                }
-            }
-            rect(29f,7f,70f,59f,0xff0e1010.toInt(),6f)
-            rect(31f,10f,68f,55f,band,3f)
-            rect(29f,7f,70f,15f,0xff777870.toInt(),3f)
-            rect(29f,51f,70f,59f,0xff777870.toInt(),3f)
-            rect(44f,3f,55f,9f,0xffa6a59b.toInt(),2f)
-            rect(31f,19f,68f,22f,0xff25241f.toInt())
-            rect(31f,43f,68f,46f,0xff25241f.toInt())
-            paint.color=0xff20201d.toInt()
-            paint.textAlign=Paint.Align.CENTER; paint.textSize=10f
-            c.drawText(mark,49.5f,36f,paint)
-            if(favorite) {
-                paint.color=amber; paint.textSize=14f
-                c.drawText("★",18f,16f,paint)
-            }
-            c.restore()
         }
     }
 }

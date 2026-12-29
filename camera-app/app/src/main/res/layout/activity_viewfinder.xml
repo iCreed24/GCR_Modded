@@ -56,25 +56,6 @@
                 android:layout_gravity="top" />
 
             <TextView
-                android:id="@+id/btn_film"
-                android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:maxWidth="260dp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:layout_gravity="top|start"
-                android:layout_marginTop="32dp"
-                android:layout_marginStart="8dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:background="@drawable/film_chip_bg"
-                android:gravity="center"
-                android:text="@string/film_button"
-                android:textColor="@color/overlay_line"
-                android:textSize="13sp" />
-
-            <TextView
                 android:id="@+id/film_saving"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
@@ -176,29 +157,51 @@
         <com.simoneluconi.gccamera.ui.widget.ModeSelectorView
             android:id="@+id/mode"
             android:layout_width="match_parent"
-            android:layout_height="42dp" />
+            android:layout_height="32dp" />
 
-        <!-- The rows share the height left by the mode selector, the meter and the buttons -->
+        <com.simoneluconi.gccamera.ui.widget.NegativeTabView
+            android:id="@+id/btn_film"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="5dp"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <!-- Compact exposure readout bank and shared detented adjustment wheel. -->
         <com.simoneluconi.gccamera.ui.widget.ValueRowView
             android:id="@+id/row_shutter"
+            android:focusable="true"
+            android:clickable="true"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="5dp"
             android:layout_weight="1" />
 
         <com.simoneluconi.gccamera.ui.widget.ValueRowView
             android:id="@+id/row_aperture"
+            android:focusable="true"
+            android:clickable="true"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="0dp"
             android:layout_weight="1" />
 
         <com.simoneluconi.gccamera.ui.widget.ValueRowView
             android:id="@+id/row_iso"
+            android:focusable="true"
+            android:clickable="true"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="0dp"
             android:layout_weight="1" />
+
+        <com.simoneluconi.gccamera.ui.widget.ExposureWheelView
+            android:id="@+id/exposure_wheel"
+            android:focusable="true"
+            android:clickable="true"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="2.8" />
 
         <!-- Compensation control in P/A/S, exposure meter in M -->
         <com.simoneluconi.gccamera.ui.widget.ExposureMeterView
@@ -210,8 +213,8 @@
         <!-- RAW is a setting and the flash chip sits on the viewfinder: easy to touch by accident -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="40dp"
+            android:layout_marginTop="3dp"
             android:orientation="horizontal">
 
             <FrameLayout

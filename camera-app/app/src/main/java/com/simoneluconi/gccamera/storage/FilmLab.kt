@@ -324,8 +324,14 @@ class FilmLab(private val context:Context) {
         /** Directory fsync can be unsupported on Android FUSE/removable filesystems. */
         internal fun syncDirectory(dir:File) {
             try {
-                val fd=android.system.Os.open(dir.path,android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_DIRECTORY,0)
-                try {android.system.Os.fsync(fd)} finally {android.system.Os.close(fd)}
+                // O_DIRECTORY is not exposed in the public Android SDK. Verify the opened
+                // descriptor itself before syncing, instead of relying on a hidden flag.
+                check(dir.isDirectory) { "Not a directory: ${dir.path}" }
+                val fd=android.system.Os.open(dir.path,android.system.OsConstants.O_RDONLY,0)
+                try {
+                    check(android.system.OsConstants.S_ISDIR(android.system.Os.fstat(fd).st_mode)) { "Not a directory: ${dir.path}" }
+                    android.system.Os.fsync(fd)
+                } finally {android.system.Os.close(fd)}
             } catch(e:Exception) {Log.w("GcRoll","Directory sync not supported: ${e.message}")}
         }
     }

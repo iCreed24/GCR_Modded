@@ -250,4 +250,23 @@
     <string name="stock_category">%1$s (%2$d) ▾</string>
     <string name="stock_detail">Box ISO %1$d · %2$s · Grain %3$d/4</string>
     <string name="stock_customize">Customize a copy of %1$s</string>
+    <string name="stock_find">Find</string>
+    <string name="stock_search_hint">Stock or brand…</string>
+    <string name="stock_favorites">Favorites</string>
+    <string name="stock_recent">Recently loaded</string>
+    <string name="stock_empty">No matching stocks.</string>
+    <string name="stock_info">Info</string>
+    <string name="stock_info_desc">Proof and details: %1$s</string>
+    <string name="proof_wait">Sampling one preview frame…</string>
+    <string name="proof_failed">Preview unavailable. Try Resample.</string>
+    <string name="proof_note">Same scene · software preview proof · not a saved photograph</string>
+    <string name="proof_a">A: %1$s</string>
+    <string name="proof_neutral">Neutral</string>
+    <string name="proof_reset_hint">%1$s. Long press to reset reference.</string>
+    <string name="proof_pin">Pin as A</string>
+    <string name="proof_reset">Reset A</string>
+    <string name="proof_back">Roll</string>
+    <string name="proof_refresh">Resample</string>
+    <string name="proof_customize">Customize</string>
+    <string name="proof_settings">Box ISO %1$d · Contrast %2$+d · Saturation %3$+d · Warmth %4$+d · Tint %5$+d · Shadows %6$+d · Highlights %7$+d · Grain %8$d/4</string>
 </resources>

@@ -51,6 +51,7 @@ import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FrameInfo
 import com.simoneluconi.gccamera.camera.FilmStock
 import com.simoneluconi.gccamera.camera.FilmStockCatalog
+import com.simoneluconi.gccamera.camera.StockBrowserState
 import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.FilmLook
 import com.simoneluconi.gccamera.camera.FilmRecipe
@@ -117,6 +118,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var libraryActionDialog: android.app.AlertDialog? = null
     private lateinit var recipeStore: RecipeStore
     private var recipes = RecipeLibrary()
+    private var stockBrowser = StockBrowserState()
     private var pendingRecipeExport: String? = null
     // Never expose unfiltered SurfaceView frames while a software shutter is in flight.
     private val expireFilmPreview = Runnable {
@@ -198,6 +200,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         hideSystemBars()
 
         prefs = Prefs(this)
+        stockBrowser=prefs.loadStockBrowser()
         shot = prefs.loadShot()
         recipeStore = RecipeStore(prefs.sp)
         val loaded = recipeStore.load(shot.recipe, getString(R.string.library_my_recipe))
@@ -671,7 +674,48 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun selectStock(stock: FilmStock) {
+        updateStockBrowser(stockBrowser.selected(stock.id))
         setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=stock.recipe,recipeId=stock.id,recipeName=stock.name))
+    }
+
+    private fun updateStockBrowser(next:StockBrowserState) {
+        if(stockBrowser==next) return
+        stockBrowser=next
+        prefs.saveStockBrowser(next)
+    }
+
+    private fun showStockProof(stock:FilmStock) {
+        if(!resumed || captureHold || writer.filmBusy() || shot.recipeId!=stock.id || shot.film!=FilmSimulation.CUSTOM) return
+        lateinit var proof:FilmProofDialog
+        var serial=0
+        fun refresh() {
+            val token=++serial
+            proof.loading()
+            val reference=FilmStockCatalog.find(stockBrowser.referenceId)?.recipe ?: FilmRecipe()
+            controller.requestFilmProof(shot.filmLook,reference,stock.recipe) { result ->
+                if(resumed && libraryDialog===proof.dialog && token==serial && shot.recipeId==stock.id)
+                    proof.display(result)
+            }
+        }
+        fun close() {
+            if(libraryDialog===proof.dialog) libraryDialog=null
+            controller.cancelFilmProof()
+            proof.dialog.dismiss()
+        }
+        proof=FilmProofDialog(this,stock,FilmStockCatalog.find(stockBrowser.referenceId),
+            onReference={ next -> updateStockBrowser(stockBrowser.pinned(next?.id)); refresh() },
+            onRefresh={ refresh() },
+            onCustomize={ close(); showRecipeEditor(null,stock) },
+            onBack={ close(); showFilmLibrary() })
+        libraryDialog=proof.dialog
+        proof.dialog.setOnDismissListener {
+            if(libraryDialog===proof.dialog) {
+                libraryDialog=null
+                controller.cancelFilmProof()
+            }
+        }
+        proof.show()
+        refresh()
     }
 
     private fun baseFilm(base: Int) = listOf(FilmSimulation.STANDARD,FilmSimulation.MONO_CLASSIC,
@@ -686,7 +730,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             shot.film,shot.recipeId,::filmLabel,{ filmLabel(baseFilm(it)) },
             onSelect={ selectRecipe(it) },onPreset={ setShot(shot.copy(film=it)) },
             onManage={ showRecipeActions(it) },onNew={ showRecipeEditor(null) },onImport={ importRecipe() },
-            onStock={ selectStock(it) },onCopyStock={ showRecipeEditor(null,it) })
+            onStock={ selectStock(it) },onCopyStock={ showRecipeEditor(null,it) },
+            browser=stockBrowser,onBrowser={ updateStockBrowser(it) },onInfo={ showStockProof(it) })
         libraryDialog=dialog
         dialog.setOnDismissListener { if(libraryDialog===dialog) libraryDialog=null }
         dialog.show()

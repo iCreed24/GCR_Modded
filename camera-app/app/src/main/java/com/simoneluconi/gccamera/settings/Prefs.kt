@@ -8,6 +8,7 @@ import com.simoneluconi.gccamera.camera.FilmSimulation
 import com.simoneluconi.gccamera.camera.FilmRecipe
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotSettings
+import com.simoneluconi.gccamera.camera.StockBrowserState
 
 /**
  * Typed access to the settings. The file is the one androidx.preference uses by default,
@@ -16,6 +17,19 @@ import com.simoneluconi.gccamera.camera.ShotSettings
 class Prefs(private val context: Context) {
     val sp: SharedPreferences =
         context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
+
+    fun loadStockBrowser() = StockBrowserState(
+        sp.getStringSet("stock_favorites",emptySet()).orEmpty().toSet(),
+        sp.getString("stock_recent","").orEmpty().split(',').filter { it.isNotEmpty() },
+        sp.getString("stock_reference",null)
+    ).normalized()
+
+    fun saveStockBrowser(state: StockBrowserState) {
+        val clean=state.normalized()
+        sp.edit().putStringSet("stock_favorites",clean.favorites)
+            .putString("stock_recent",clean.recent.joinToString(","))
+            .putString("stock_reference",clean.referenceId).apply()
+    }
 
     val saveToInternal get() = sp.getString(STORAGE_LOCATION, "sd") == "internal"
     val folderName get() = sp.getString(FOLDER_NAME, null)?.trim()?.ifEmpty { null }

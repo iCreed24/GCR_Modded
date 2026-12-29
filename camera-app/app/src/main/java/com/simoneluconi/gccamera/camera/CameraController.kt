@@ -100,6 +100,49 @@ class CameraController(private val listener: Listener) {
         if (filmSaving != saving) resetPreviewMetrics()
         filmSaving = saving
     }
+    // Explicit single-frame proof request only; no new work on normal preview frames.
+    data class FilmProof(val width:Int,val height:Int,val reference:IntArray,val candidate:IntArray)
+    private data class ProofRequest(val expected:FilmLook,val reference:FilmRecipe,
+                                    val candidate:FilmRecipe,val done:(FilmProof?)->Unit)
+    private var proofRequest:ProofRequest?=null
+
+    fun requestFilmProof(expected:FilmLook, reference:FilmRecipe, candidate:FilmRecipe,
+                         done:(FilmProof?)->Unit) = handler.post {
+        if(!previewing() || filmSaving || expected.software!=5 || !framesEnabled) {
+            main.post { done(null) }
+            return@post
+        }
+        val request=ProofRequest(expected,reference,candidate,done)
+        proofRequest=request
+        handler.postDelayed({
+            if(proofRequest===request) {
+                proofRequest=null
+                main.post { request.done(null) }
+            }
+        },2500L)
+    }
+
+    fun cancelFilmProof() = handler.post { proofRequest=null }
+
+    private fun renderProof(data:ByteArray, look:FilmLook) {
+        val request=proofRequest ?: return
+        if(look!=request.expected || settings.filmLook!=request.expected || !previewing() || filmSaving) return
+        proofRequest=null
+        val proof=try {
+            val step=3
+            val w=PREVIEW_W/step; val h=PREVIEW_H/step
+            val a=IntArray(w*h); val b=IntArray(w*h)
+            if(NativeFilm.preview(data,PREVIEW_W,PREVIEW_H,5,request.reference.nativeValues(),step,a) &&
+                NativeFilm.preview(data,PREVIEW_W,PREVIEW_H,5,request.candidate.nativeValues(),step,b))
+                FilmProof(w,h,a,b) else null
+        } catch(e:LinkageError) {
+            Log.w(TAG,"film proof unavailable",e); null
+        } catch(e:OutOfMemoryError) {
+            Log.w(TAG,"film proof memory",e); null
+        }
+        main.post { request.done(proof) }
+    }
+
     private var frameBuffer: ByteArray? = null
     /** The frame buffer is in the JNI's queue (Camera1 keeps it there across stopPreview). */
     private var frameArmed = false
@@ -183,6 +226,7 @@ class CameraController(private val listener: Listener) {
     private var pauseDone: CountDownLatch? = null
 
     private fun pauseNow(keepWarmMs: Long) {
+        proofRequest=null
         val cam = camera ?: return
         stopLive()
         stopTimerLed()
@@ -940,6 +984,7 @@ class CameraController(private val listener: Listener) {
             return@PreviewCallback
         }
         val now = SystemClock.uptimeMillis()
+        if(proofRequest!=null) renderProof(data,look)
         if (now - lastAnalysisMs >= FRAME_MS) {
             analyse(data)
             lastAnalysisMs = now

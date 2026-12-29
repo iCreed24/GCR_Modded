@@ -72,6 +72,7 @@ import com.simoneluconi.gccamera.storage.CaptureTags
 import com.simoneluconi.gccamera.storage.FilmRoll
 import com.simoneluconi.gccamera.storage.RollStore
 import com.simoneluconi.gccamera.storage.RollSafetyPolicy
+import com.simoneluconi.gccamera.storage.RollDevelopmentPolicy
 import com.simoneluconi.gccamera.storage.RollExport
 import com.simoneluconi.gccamera.storage.RollBackup
 import com.simoneluconi.gccamera.storage.RollCapture
@@ -118,8 +119,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var captureRollFolder:String?=null
     private var rollRequested=false
     private var rollError=false
-    private var labProgress=""
-    private val labPause=java.util.concurrent.atomic.AtomicBoolean(false)
+    private var labCameraSuspended=false
+    private var labProgressDialog:android.app.Dialog?=null
     private lateinit var orientation: OrientationSensor
     private lateinit var geo: GeoTagger
 
@@ -444,6 +445,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         main.removeCallbacks(clearTapFocus)
         main.removeCallbacks(autoOff)
         main.removeCallbacks(reopen)
+        main.removeCallbacks(developmentWatch)
         orientation.stop()
         geo.stop()
         super.onPause()
@@ -509,10 +511,54 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun maybeOpen() {
-        if (!resumed || !surfaceReady || !hasCameraPermission() || batteryLow) return
+        if(!resumed)return
+        if(writer.development!=null) {
+            suspendForDevelopment()
+            return
+        }
+        labCameraSuspended=false
+        if (!surfaceReady || !hasCameraPermission() || batteryLow) return
         cameraError = null
         controller.setFramesEnabled(framesWanted())
         controller.open(preview.holder, shot, zoom, prefs.shutterSound)
+    }
+
+    /** No live ISP/preview while development has the writer. Reopen only on the resumed owner. */
+    private fun suspendForDevelopment(alreadyPaused:Boolean=false) {
+        if(!resumed)return
+        if(!labCameraSuspended) {
+            labCameraSuspended=true
+            cancelCountdown();hideReview();hideQuickMenu();releaseZoom()
+            halfPressed=false;overlay.af=Af.NONE
+            clearFilmPreview()
+            if(!alreadyPaused)controller.pause(0)
+            refreshRollCounter()
+            Log.i("GcRoll","development camera=pause-requested")
+        }
+        main.removeCallbacks(developmentWatch)
+        developmentWatch.run()
+    }
+
+    private val developmentWatch=object:Runnable {
+        override fun run() {
+            if(!resumed)return
+            val session=writer.development
+            if(session!=null) {
+                filmButton.rollLabel=session.label
+                refreshBanner()
+                main.postDelayed(this,500L)
+            } else if(labCameraSuspended) {
+                labCameraSuspended=false
+                labProgressDialog?.let {dialog->
+                    if(libraryDialog===dialog) {libraryDialog=null;dialog.dismiss()}
+                }
+                labProgressDialog=null
+                refreshActiveRoll();refreshRollCounter();refreshStorage();refreshFormat();findLastShot()
+                refreshBanner()
+                Log.i("GcRoll","development camera=resume-requested")
+                maybeOpen()
+            }
+        }
     }
 
     // --- Camera callbacks (main thread) ---
@@ -649,7 +695,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     override fun onFilmPreview(look: FilmLook, step: Int, pixels: IntArray?) {
-        if (!resumed || shot.filmLook != look || captureHold) return
+        if (!resumed || writer.development!=null || shot.filmLook != look || captureHold) return
         if (pixels == null) return // a transient failure must not reveal the ungraded feed
         if (step != 2 && step != 3) return
         val w = CameraController.PREVIEW_W / step
@@ -851,13 +897,15 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun showRollLab() {
         if(writer.labBusy()) {
-            if(labProgress.isNotEmpty() && libraryDialog==null && resumed) {
+            val session=writer.development
+            if(session!=null && libraryDialog==null && resumed) {
                 val panel=RollPanel(this,"Film lab")
-                panel.note(labProgress)
+                panel.note(session.label)
                 panel.note("Development runs one frame at a time.")
                 panel.footer("Continue") {}
-                panel.footer("Pause after frame",primary=true) {labPause.set(true)}
+                panel.footer("Pause after frame",primary=true) {session.requestPause()}
                 rollDialog(panel.dialog)
+                labProgressDialog=panel.dialog
             } else rollToast("Film lab busy")
             return
         }
@@ -961,12 +1009,26 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             panel.action("Browse filmstrip",primary=true) {rollAction {browseRoll(id)}}
             panel.action("Contact sheet") {rollAction {showContactSheet(id)}}
         } else if(r.count>0)panel.action("Develop ${r.developed}/${r.count}",primary=true) {rollAction {
-            labProgress="Developing ${r.name}"
-            labPause.set(false)
-            writer.runLab({lab.develop(id,{labPause.get()}) {done,total->main.post{labProgress="Developing $done/$total"; filmButton.rollLabel=labProgress}}}) {ok->
-                labProgress="";rollToast(if(ok)"Roll developed" else "Development stopped; retry to resume")
-                if(resumed){refreshRollCounter();showRoll(id);findLastShot()}
+            var stopped=RollDevelopmentPolicy.Stop.NONE
+            controller.pause(0)
+            writer.runDevelopment(id,r.developed,r.count,{session->
+                check(controller.awaitPaused(3000)) {"Camera preview did not stop; retry development"}
+                stopped=lab.develop(id,{session.pauseRequested()}) {done,_->session.completed=maxOf(session.completed,done)}
+            }) {ok->
+                rollToast(when {
+                    !ok -> "Development stopped; retry to resume"
+                    stopped==RollDevelopmentPolicy.Stop.USER -> "Development paused; resume in film lab"
+                    stopped==RollDevelopmentPolicy.Stop.LOW_BATTERY -> "Development paused: low battery"
+                    stopped==RollDevelopmentPolicy.Stop.THERMAL -> "Development paused: camera too warm"
+                    else -> "Roll developed"
+                })
+                if(resumed) {
+                    main.removeCallbacks(developmentWatch)
+                    developmentWatch.run()
+                    showRoll(id)
+                }
             }
+            suspendForDevelopment(alreadyPaused=true)
         }} else panel.note("No exposures on this roll.")
         panel.section("Files")
         if(r.count>0)panel.action("Back up roll ZIP") {rollAction {exportRoll(id,false)}}
@@ -1430,7 +1492,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun driveZoom() {
         val dirs = zoomHeld.values
         val dir = when {
-            halfPressed -> 0
+            halfPressed || writer.development!=null -> 0
             1 in dirs && -1 in dirs -> zoomLastDir
             dirs.isEmpty() -> 0
             else -> dirs.first()
@@ -1453,7 +1515,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         driveZoom()
         hideReview()
         hideQuickMenu()
-        if (countdownLeft > 0 || caps == null || batteryLow) return
+        if (countdownLeft > 0 || caps == null || batteryLow || writer.development!=null) return
         main.removeCallbacks(clearTapFocus)
         overlay.af = Af.FOCUSING
         controller.focus()
@@ -1489,7 +1551,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
      */
     private fun tapFocus(fx: Float, fy: Float) {
         val c = caps ?: return
-        if (halfPressed || countdownLeft > 0 || batteryLow) return
+        if (halfPressed || countdownLeft > 0 || batteryLow || writer.development!=null) return
         hideReview()
         hideQuickMenu()
         if (c.touchAf) {
@@ -1525,7 +1587,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
     }
 
-    private fun canShoot() = target != null && caps != null && cameraError == null && !batteryLow
+    private fun canShoot() = target != null && caps != null && cameraError == null && !batteryLow && writer.development==null
 
     // --- Rotation, camera style: the panel stays, its labels and menus turn in place; the
     // viewfinder's bars move to the user's top and bottom ---
@@ -2034,6 +2096,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun refreshBanner() {
         val text = when {
             batteryLow -> getString(R.string.banner_battery_low, LOW_BATTERY_PCT, BATTERY_OK_PCT)
+            writer.development!=null -> writer.development?.label
             !hasCameraPermission() -> getString(R.string.banner_permission)
             cameraError != null -> getString(R.string.banner_camera_error, cameraError)
             target == null -> getString(R.string.banner_no_sd)
@@ -2076,7 +2139,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     /** Preview frames feed the histogram, and the M meter until the HAL reports live metering. */
-    private fun framesWanted() = shot.film.software != 0 || prefs.showHistogram || !hasLiveExposure()
+    private fun framesWanted() = writer.development==null && (shot.film.software != 0 || prefs.showHistogram || !hasLiveExposure())
 
     /**
      * The HAL publishes the live-* readouts only once the preview runs, so the caps (read at
@@ -2194,7 +2257,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun refreshRollCounter() {
         val manual=activeRoll?.takeIf {it.manualAdvance && !rollError}
         advanceButton.visibility=if(manual!=null) View.VISIBLE else View.GONE
-        val advanceReady=manual!=null && manual.needsAdvance && !manual.pending
+        val advanceReady=manual!=null && manual.needsAdvance && !manual.pending && writer.development==null
         advanceButton.rollLabel="FILM WIND"
         advanceButton.text=when {
             manual?.pending==true -> "WAIT"

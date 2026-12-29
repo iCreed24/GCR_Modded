@@ -1,9 +1,14 @@
 package com.simoneluconi.gccamera.storage
 
 import android.content.ContentValues
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.util.Log
@@ -164,16 +169,38 @@ class FilmLab(private val context:Context) {
         if(match!=true)return 0
         return size
     }
+    private fun developmentPowerStop(paused:Boolean):RollDevelopmentPolicy.Stop {
+        // Sticky status works even with the Activity paused and legacy fuel gauges.
+        val battery=runCatching {
+            val status=context.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                Context.RECEIVER_NOT_EXPORTED)
+            val level=status?.getIntExtra(BatteryManager.EXTRA_LEVEL,-1) ?: -1
+            val scale=status?.getIntExtra(BatteryManager.EXTRA_SCALE,-1) ?: -1
+            if(level>=0 && scale>0 && level<=scale) level*100/scale else -1
+        }.getOrDefault(-1)
+        val thermal=runCatching {
+            context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: -1
+        }.getOrDefault(-1)
+        val stop=RollDevelopmentPolicy.stop(paused,battery,thermal)
+        Log.i("GcRoll","develop boundary batteryPct=$battery thermal=$thermal stop=$stop")
+        return stop
+    }
     /** Stable output identity repairs a crash after publish and before DB commit. */
-    fun develop(id:String,paused:()->Boolean,progress:(Int,Int)->Unit) {
+    fun develop(id:String,paused:()->Boolean,progress:(Int,Int)->Unit):RollDevelopmentPolicy.Stop {
         val roll=store.get(id) ?: error("Unknown roll")
         check(roll.finishedAt!=null && !roll.pending && roll.count>0)
         val frames=store.frames(id)
         for(f in frames) {
-            check(!paused()) {"Development paused"}
+            val stop=developmentPowerStop(paused())
+            if(stop!=RollDevelopmentPolicy.Stop.NONE) {
+                Log.i("GcRoll","develop result=paused reason=$stop")
+                return stop
+            }
+            val start=SystemClock.elapsedRealtime()
             if(f.output!=null) {
                 check(verified(Uri.parse(f.output),f)==f.outputBytes)
                 progress(f.number,frames.size)
+                Log.i("GcRoll","develop frame=${f.number}/${frames.size} result=verified ms=${SystemClock.elapsedRealtime()-start}")
                 continue
             }
             val candidates=media.find(media.name(f))
@@ -188,6 +215,7 @@ class FilmLab(private val context:Context) {
                         if(previous.pending)media.publish(previous.uri)
                         store.markDeveloped(f.id,previous.uri.toString(),size)
                         progress(f.number,frames.size)
+                        Log.i("GcRoll","develop frame=${f.number}/${frames.size} result=recovered ms=${SystemClock.elapsedRealtime()-start}")
                         continue
                     }
                     RollSafetyPolicy.Publication.RETRY_PENDING -> check(media.deleteOwnPending(previous.uri)) {"Cannot clear interrupted unpublished output"}
@@ -225,7 +253,10 @@ class FilmLab(private val context:Context) {
                 throw e
             }
             progress(f.number,frames.size)
+            Log.i("GcRoll","develop frame=${f.number}/${frames.size} result=committed ms=${SystemClock.elapsedRealtime()-start}")
         }
+        Log.i("GcRoll","develop result=complete frames=${frames.size}")
+        return RollDevelopmentPolicy.Stop.NONE
     }
     /** All outputs are verified before changing ANY original. A failed deletion is retryable. */
     fun discardNegatives(id:String) {

@@ -188,6 +188,30 @@ class PhotoWriter private constructor(private val context: Context) {
         }
     }
 
+    /** Process-wide development state survives Activity recreation; the worker remains serial. */
+    class Development(val rollId:String, initialDone:Int, val total:Int) {
+        @Volatile var completed=initialDone
+            internal set
+        private val pause=java.util.concurrent.atomic.AtomicBoolean(false)
+        fun requestPause() {pause.set(true)}
+        fun pauseRequested()=pause.get()
+        val label get()="Developing $completed/$total"
+    }
+    @Volatile var development:Development?=null
+        private set
+
+    /** Call from the main thread. Keep the session visible until the completion callback. */
+    fun runDevelopment(rollId:String, initialDone:Int,total:Int,
+                       work:(Development)->Unit,done:(Boolean)->Unit) {
+        check(development==null && !labBusy() && !filmBusy())
+        val session=Development(rollId,initialDone,total)
+        development=session
+        runLab({work(session)}) {ok->
+            development=null
+            done(ok)
+        }
+    }
+
     private val labPending=java.util.concurrent.atomic.AtomicInteger(0)
     fun labBusy()=labPending.get()>0
     fun runLab(work:()->Unit, done: (Boolean)->Unit) {

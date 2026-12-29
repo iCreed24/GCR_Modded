@@ -328,9 +328,9 @@ class CameraController(private val listener: Listener) {
      * Waits until the preview is stopped: for the last [pause] if there was one (not for the
      * lens release queued behind it, about 1 s), otherwise for everything posted so far.
      */
-    fun awaitPaused(timeoutMs: Long) {
+    fun awaitPaused(timeoutMs: Long):Boolean {
         val latch = pauseDone ?: CountDownLatch(1).also { l -> handler.post { l.countDown() } }
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
     /** For good: a shot in flight still completes and is delivered, then the thread ends. */

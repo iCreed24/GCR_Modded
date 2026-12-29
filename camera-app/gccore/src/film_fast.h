@@ -2,6 +2,7 @@
 #include "gccore/film.h"
 #include <algorithm>
 #include <cstdint>
+#include <type_traits>
 
 namespace gccore::detail {
 inline uint8_t clip(int x) { return static_cast<uint8_t>(std::clamp(x, 0, 255)); }
@@ -30,45 +31,121 @@ template<int Style> inline void filmPixelFast(uint8_t& r, uint8_t& g, uint8_t& b
     }
 }
 
-// Custom looks reuse the established base transform, then apply a small fixed-point grade.
-// All parameters are validated before construction; no allocations or floating point per pixel.
-struct RecipeTransform {
-    FilmRecipe recipe;
-    uint8_t tone[256]{};
-    int chroma;
-    bool mono;
-    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), chroma(256 + 64*r.saturation),
-        mono(r.base == 1 || r.base == 2) {
-        for (int v=0; v<256; ++v) {
-            const int lo=255-v;
-            // Independent smooth highlight/shadow lifts and a midpoint contrast pivot.
-            const int shadow = r.shadows*6*lo*lo/(255*255);
-            const int high = r.highlights*6*v*v/(255*255);
-            tone[v] = clip(128 + (v-128)*(256+32*r.contrast)/256 + shadow + high);
+// Base color curves are functions of only luma and one channel. Precalculate
+// them once, retaining the exact original integer rounding/clipping. Each
+// base is 192 KiB, initialized lazily, shared by preview and writer threads.
+template<int Base> struct BaseLut {
+    uint8_t red[256][256], green[256][256], blue[256][256];
+    BaseLut() {
+        for (int y=0; y<256; ++y) {
+            const int lift=12+y*4/255;
+            const int shadow=(255-y)*(255-y)/255, high=y*y/255;
+            for (int c=0; c<256; ++c) {
+                if constexpr (Base==3) {
+                    red[y][c]=clip(lift+(y*28+c*72)*89/10000+y*6/255);
+                    green[y][c]=clip(lift+(y*24+c*76)*89/10000);
+                    blue[y][c]=clip(lift+(y*32+c*68)*89/10000-y*5/255);
+                } else {
+                    red[y][c]=clip(10+(y*20+c*80)*91/10000-shadow*10/255+high*12/255);
+                    green[y][c]=clip(10+(y*20+c*80)*91/10000+shadow*7/255);
+                    blue[y][c]=clip(10+(y*20+c*80)*91/10000+shadow*13/255-high*7/255);
+                }
+            }
         }
     }
-    inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
-        switch (recipe.base) {
-            case 1: filmPixelFast<1>(r,g,b); break;
-            case 2: filmPixelFast<2>(r,g,b); break;
-            case 3: filmPixelFast<3>(r,g,b); break;
-            case 4: filmPixelFast<4>(r,g,b); break;
+};
+template<int Base> inline const BaseLut<Base>& baseLut() {
+    static const BaseLut<Base> table;
+    return table;
+}
+
+// A tiny per-recipe grade LUT replaces signed division, channel shifts and
+// three intermediate clamps per pixel. The range of luma + scaled delta is
+// [-255, 510], inclusive, for the supported 0..2x saturation scale.
+struct RecipeTransform {
+    FilmRecipe recipe{};
+    uint8_t tone[256]{};
+    int16_t delta[511]{};
+    uint8_t redTone[766]{}, greenTone[766]{}, blueTone[766]{};
+    int8_t noise[256]{};
+    bool mono=false;
+    const BaseLut<3>* pastel=nullptr;
+    const BaseLut<4>* cinema=nullptr;
+
+    RecipeTransform() = default;
+    explicit RecipeTransform(const FilmRecipe& r) : recipe(r), mono(r.base==1 || r.base==2) {
+        if (r.base==3) pastel=&baseLut<3>();
+        if (r.base==4) cinema=&baseLut<4>();
+        for (int v=0; v<256; ++v) {
+            const int lo=255-v;
+            const int shadow=r.shadows*6*lo*lo/(255*255);
+            const int high=r.highlights*6*v*v/(255*255);
+            tone[v]=clip(128+(v-128)*(256+32*r.contrast)/256+shadow+high);
+            noise[v]=static_cast<int8_t>((v-128)*r.grain/32);
+        }
+        if (!mono) {
+            for (int d=-255; d<=255; ++d)
+                delta[d+255]=static_cast<int16_t>(d*(256+64*r.saturation)/256);
+            for (int v=-255; v<=510; ++v) {
+                redTone[v+255]=tone[clip(v+r.warmth*5+r.tint*2)];
+                greenTone[v+255]=tone[clip(v-r.tint*4)];
+                blueTone[v+255]=tone[clip(v-r.warmth*5+r.tint*2)];
+            }
+        }
+    }
+    template<int Base, bool Grain> inline void pixel(uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) const {
+        if constexpr (Base==1 || Base==2) filmPixelFast<Base>(r,g,b);
+        else if constexpr (Base==3) {
+            const int l=luma(r,g,b);
+            r=pastel->red[l][r]; g=pastel->green[l][g]; b=pastel->blue[l][b];
+        } else if constexpr (Base==4) {
+            const int l=luma(r,g,b);
+            r=cinema->red[l][r]; g=cinema->green[l][g]; b=cinema->blue[l][b];
         }
         int n=0;
-        if (recipe.grain) {
-            // Stable position-based noise: no temporal flickering or RNG state.
+        if constexpr (Grain) {
             uint32_t h=x*0x9e3779b1u ^ y*0x85ebca6bu;
-            h ^= h>>16; h *= 0x7feb352du; h ^= h>>15;
-            n=(static_cast<int>(h&255u)-128)*recipe.grain/32;
+            h^=h>>16; h*=0x7feb352du; h^=h>>15;
+            n=noise[h&255u];
         }
-        if (mono) { r=g=b=clip(tone[r]+n); return; }
-        const int l=luma(r,g,b);
-        const int red=l+(static_cast<int>(r)-l)*chroma/256;
-        const int green=l+(static_cast<int>(g)-l)*chroma/256;
-        const int blue=l+(static_cast<int>(b)-l)*chroma/256;
-        r=clip(tone[clip(red+recipe.warmth*5+recipe.tint*2)]+n);
-        g=clip(tone[clip(green-recipe.tint*4)]+n);
-        b=clip(tone[clip(blue-recipe.warmth*5+recipe.tint*2)]+n);
+        if constexpr (Base==1 || Base==2) {
+            if constexpr (Grain) r=g=b=clip(tone[r]+n);
+            else r=g=b=tone[r];
+        } else {
+            int red=r+255, green=g+255, blue=b+255;
+            if (recipe.saturation!=0) {
+                const int l=luma(r,g,b);
+                red=l+delta[r-l+255]+255;
+                green=l+delta[g-l+255]+255;
+                blue=l+delta[b-l+255]+255;
+            }
+            if constexpr (Grain) {
+                r=clip(redTone[red]+n); g=clip(greenTone[green]+n); b=clip(blueTone[blue]+n);
+            } else {
+                r=redTone[red]; g=greenTone[green]; b=blueTone[blue];
+            }
+        }
+    }
+
+    // Select base/grain once per preview frame or JPEG scanline, not per pixel.
+    template<class Fn> inline void dispatch(Fn&& fn) const {
+        if (recipe.grain) {
+            switch (recipe.base) {
+                case 0: fn(std::integral_constant<int,0>{}, std::bool_constant<true>{}); break;
+                case 1: fn(std::integral_constant<int,1>{}, std::bool_constant<true>{}); break;
+                case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<true>{}); break;
+                case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<true>{}); break;
+                case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<true>{}); break;
+            }
+        } else {
+            switch (recipe.base) {
+                case 0: fn(std::integral_constant<int,0>{}, std::bool_constant<false>{}); break;
+                case 1: fn(std::integral_constant<int,1>{}, std::bool_constant<false>{}); break;
+                case 2: fn(std::integral_constant<int,2>{}, std::bool_constant<false>{}); break;
+                case 3: fn(std::integral_constant<int,3>{}, std::bool_constant<false>{}); break;
+                case 4: fn(std::integral_constant<int,4>{}, std::bool_constant<false>{}); break;
+            }
+        }
     }
 };
 }

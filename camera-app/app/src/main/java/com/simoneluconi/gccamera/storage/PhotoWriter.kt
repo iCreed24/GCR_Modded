@@ -136,9 +136,10 @@ class PhotoWriter private constructor(private val context: Context) {
                     // Background scheduling may contribute to GC2 render latency. Temporarily use
                     // a normal-but-slightly-lower priority for the user-requested render.
                     val oldPriority = Process.getThreadPriority(Process.myTid())
+                    val timingsUs = LongArray(3)
                     val result = try {
                         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2) }
-                        NativeFilm.jpeg(jpeg, style, meta.capture.film?.recipe?.nativeValues(), meta.capture.jpegQuality.coerceIn(1, 100))
+                        NativeFilm.jpeg(jpeg, style, meta.capture.film?.recipe?.nativeValues(), meta.capture.jpegQuality.coerceIn(1, 100), timingsUs)
                     } catch (e: LinkageError) {
                         Log.e(TAG, "film render unavailable", e); null
                     } catch (e: OutOfMemoryError) {
@@ -147,7 +148,7 @@ class PhotoWriter private constructor(private val context: Context) {
                         runCatching { Process.setThreadPriority(oldPriority) }
                     }
                     meta.capture.filmRenderStatus = if (result != null) "applied" else "failed_original_saved"
-                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus}")
+                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus} decodeMs=${timingsUs[0]/1000} gradeMs=${timingsUs[1]/1000} encodeMs=${timingsUs[2]/1000}")
                     if (result == null) android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(context, R.string.toast_film_render_failed, android.widget.Toast.LENGTH_LONG).show()
                     }
@@ -351,6 +352,8 @@ class PhotoWriter private constructor(private val context: Context) {
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val collection = MediaStore.Images.Media.getContentUri(target.volumeName)
+        val timed = (meta.capture.film?.profile?.software ?: 0) != 0
+        val start = android.os.SystemClock.elapsedRealtime()
         val uri = try {
             resolver.insert(collection, values)
         } catch (e: Exception) {
@@ -358,11 +361,17 @@ class PhotoWriter private constructor(private val context: Context) {
             null
         } ?: return null
         try {
+            val inserted = android.os.SystemClock.elapsedRealtime()
             val thumb = thumbnail(jpeg)
+            val thumbDone = android.os.SystemClock.elapsedRealtime()
             resolver.openOutputStream(uri, "w")!!.use { JpegMeta.write(it, jpeg, meta, thumb) }
+            val written = android.os.SystemClock.elapsedRealtime()
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
+            if (timed) {
+                Log.i("GcFilm", "publish insertMs=${inserted-start} thumbMs=${thumbDone-inserted} writeMs=${written-thumbDone} publishMs=${android.os.SystemClock.elapsedRealtime()-written}")
+            }
             return uri
         } catch (e: Exception) {
             Log.e(TAG, "write failed", e)

@@ -89,7 +89,16 @@ class CameraController(private val listener: Listener) {
     private var previewMetricFrames = 0
     private var previewMetricRenderMs = 0L
 
-    fun setFilmSaving(saving: Boolean) = handler.post { filmSaving = saving }
+    private fun resetPreviewMetrics() {
+        previewMetricStart = 0L
+        previewMetricFrames = 0
+        previewMetricRenderMs = 0L
+    }
+
+    fun setFilmSaving(saving: Boolean) = handler.post {
+        if (filmSaving != saving) resetPreviewMetrics()
+        filmSaving = saving
+    }
     private var frameBuffer: ByteArray? = null
     /** The frame buffer is in the JNI's queue (Camera1 keeps it there across stopPreview). */
     private var frameArmed = false
@@ -292,6 +301,7 @@ class CameraController(private val listener: Listener) {
         if (!settingsPending && old.film == FilmSimulation.CUSTOM && s.copy(recipe = old.recipe) == old &&
             old.recipe.kelvin == s.recipe.kelvin &&
             appliedFilm?.look == old.filmLook) {
+            if (old.recipe != s.recipe) resetPreviewMetrics()
             appliedFilm = appliedFilm?.copy(recipe = s.recipe)
             return@post
         }
@@ -308,7 +318,7 @@ class CameraController(private val listener: Listener) {
             val film = fill(p, settings, c)
             cam.parameters = p
             if (appliedFilm?.look != film.look) {
-                previewMetricStart = 0L; previewMetricFrames = 0; previewMetricRenderMs = 0L
+                resetPreviewMetrics()
             }
             appliedFilm = film
         } catch (e: RuntimeException) {
@@ -954,7 +964,7 @@ class CameraController(private val listener: Listener) {
                 previewMetricRenderMs += SystemClock.uptimeMillis() - start
                 val elapsed = start - previewMetricStart
                 if (elapsed >= 2000L) {
-                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving")
+                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0}")
                     previewMetricStart = start
                     previewMetricFrames = 0
                     previewMetricRenderMs = 0L
@@ -1046,6 +1056,7 @@ class CameraController(private val listener: Listener) {
 
     /** Stops the poll, the frame re-arm and any zoom drive (not a capture in flight). */
     private fun stopLive() {
+        resetPreviewMetrics()
         handler.removeCallbacks(poll)
         handler.removeCallbacks(rearm)
         handler.removeCallbacks(zoomStep)

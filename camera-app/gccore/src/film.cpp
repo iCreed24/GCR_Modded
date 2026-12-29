@@ -21,7 +21,7 @@ void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b) {
     }
 }
 
-template<int Style> static void previewFast(const uint8_t* nv21, int w, int h, uint32_t* output, const detail::RecipeTransform* recipe = nullptr) {
+template<int Style, int Base=0, bool Grain=false> static void previewFast(const uint8_t* nv21, int w, int h, uint32_t* output, const detail::RecipeTransform* recipe = nullptr) {
     const size_t pixels = static_cast<size_t>(w)*h;
     for (int y = 0; y < h; y += 2) {
         for (int x = 0; x < w; x += 2) {
@@ -33,7 +33,7 @@ template<int Style> static void previewFast(const uint8_t* nv21, int w, int h, u
             uint8_t r = clip((298*c+409*v+128)/256);
             uint8_t g = clip((298*c-100*u-208*v+128)/256);
             uint8_t b = clip((298*c+516*u+128)/256);
-            if constexpr (Style == 5) recipe->pixel(r,g,b,x/2,y/2);
+            if constexpr (Style == 5) recipe->pixel<Base,Grain>(r,g,b,x/2,y/2);
             else filmPixelFast<Style>(r, g, b);
             *output++ = 0xff000000u | (static_cast<uint32_t>(r)<<16) | (static_cast<uint32_t>(g)<<8) | b;
         }
@@ -50,7 +50,9 @@ bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint
         case 4: previewFast<4>(nv21,w,h,output); break;
         case 5: {
             const detail::RecipeTransform transform(*recipe);
-            previewFast<5>(nv21,w,h,output,&transform);
+            transform.dispatch([&](auto base, auto grain) {
+                previewFast<5,decltype(base)::value,decltype(grain)::value>(nv21,w,h,output,&transform);
+            });
             break;
         }
         default: return false;

@@ -1,5 +1,6 @@
 // Host-side portable core regression (no Android dependency).
 #include "gccore/film.h"
+#include "../src/film_fast.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +10,52 @@
 #endif
 using namespace gccore;
 
+// Reference implementation from v1.3; keep the exact rounding and noise.
+static void referenceRecipe(const FilmRecipe& a, uint8_t& r, uint8_t& g, uint8_t& b, uint32_t x, uint32_t y) {
+    using detail::clip;
+    filmPixel(a.base,r,g,b);
+    auto tone=[&](int v) {
+        const int lo=255-v;
+        return clip(128+(v-128)*(256+32*a.contrast)/256+
+            a.shadows*6*lo*lo/(255*255)+a.highlights*6*v*v/(255*255));
+    };
+    int n=0;
+    if (a.grain) {
+        uint32_t h=x*0x9e3779b1u^y*0x85ebca6bu;
+        h^=h>>16; h*=0x7feb352du; h^=h>>15;
+        n=(static_cast<int>(h&255u)-128)*a.grain/32;
+    }
+    if (a.base==1 || a.base==2) {r=g=b=clip(tone(r)+n); return;}
+    const int l=detail::luma(r,g,b);
+    const int c=256+64*a.saturation;
+    r=clip(tone(clip(l+(r-l)*c/256+a.warmth*5+a.tint*2))+n);
+    g=clip(tone(clip(l+(g-l)*c/256-a.tint*4))+n);
+    b=clip(tone(clip(l+(b-l)*c/256-a.warmth*5+a.tint*2))+n);
+}
+static void checkRecipeParity() {
+    uint32_t rng=12345;
+    auto next=[&](){rng=rng*1664525u+1013904223u; return rng;};
+    auto level=[&](){return static_cast<int>(next()%9)-4;};
+    // Random and boundary recipes; 1M+ pixels, every base, grain level, and saturation.
+    for (int base=0;base<=4;++base) for (int grain=0;grain<=4;++grain)
+        for (int sat=-4;sat<=4;++sat) {
+            const FilmRecipe a{base,level(),sat,level(),level(),level(),level(),grain};
+            const detail::RecipeTransform lut(a);
+            lut.dispatch([&](auto baseId,auto useGrain) {
+                for (int i=0;i<5000;++i) {
+                    uint8_t r=next()>>24,g=next()>>24,b=next()>>24;
+                    if (i<8) { r=(i&1)?255:0;g=(i&2)?255:0;b=(i&4)?255:0; }
+                    auto r0=r,g0=g,b0=b;
+                    uint32_t x=next()%8192,y=next()%8192;
+                    referenceRecipe(a,r0,g0,b0,x,y);
+                    lut.pixel<decltype(baseId)::value,decltype(useGrain)::value>(r,g,b,x,y);
+                    assert(r==r0 && g==g0 && b==b0);
+                }
+            });
+        }
+}
 int main() {
+    checkRecipeParity();
     assert(!validFilm(0) && validFilm(5) && !validFilm(6));
     for (int i=1; i<=4; ++i) {
         assert(validFilm(i));
@@ -95,7 +141,9 @@ int main() {
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
     recipe={}; recipe.base=2; recipe.contrast=-2; recipe.grain=3;
-    assert(filmJpeg(input,size,5,95,&out,&len,&recipe));
+    FilmTimings timing;
+    assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing));
+    assert(timing.decodeUs>0 && timing.gradeUs>0 && timing.encodeUs>0);
     d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==1 && d.image_width==4608 && d.image_height==3456);
@@ -107,7 +155,8 @@ int main() {
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
     recipe.contrast=5;
-    assert(!filmJpeg(input,size,5,95,&out,&len,&recipe));
+    assert(!filmJpeg(input,size,5,95,&out,&len,&recipe,&timing));
+    assert(timing.decodeUs==0 && timing.gradeUs==0 && timing.encodeUs==0);
     assert(!filmJpeg(input,size,5,95,&out,&len));
     assert(!filmJpeg(input,size/2,1,95,&out,&len));
     assert(out==nullptr && len==0);

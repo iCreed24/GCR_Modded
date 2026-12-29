@@ -197,19 +197,23 @@ Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jb
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality) {
+Java_com_simoneluconi_gccamera_camera_NativeFilm_jpeg(JNIEnv* env, jclass, jbyteArray input, jint style, jintArray recipeValues, jint quality, jlongArray timingValues) {
     gccore::FilmRecipe recipe;
     if (!readFilmRecipe(env, style, recipeValues, recipe)) return nullptr;
-    if (!input) return nullptr;
+    if (!input || !timingValues || env->GetArrayLength(timingValues)!=3) return nullptr;
     const auto size = env->GetArrayLength(input);
     jbyte* data = env->GetByteArrayElements(input, nullptr);
     if (!data) return nullptr;
     unsigned char* output = nullptr;
     unsigned long length = 0;
-    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe);
+    gccore::FilmTimings timings;
+    const bool ok = gccore::filmJpeg(reinterpret_cast<uint8_t*>(data), size, style, quality, &output, &length, &recipe, &timings);
     env->ReleaseByteArrayElements(input, data, JNI_ABORT);
     jbyteArray result = nullptr;
     if (ok && length <= static_cast<unsigned long>(std::numeric_limits<jsize>::max())) {
+        const jlong v[3] = {static_cast<jlong>(timings.decodeUs), static_cast<jlong>(timings.gradeUs), static_cast<jlong>(timings.encodeUs)};
+        env->SetLongArrayRegion(timingValues, 0, 3, v);
+        if (env->ExceptionCheck()) { std::free(output); return nullptr; }
         result = env->NewByteArray(static_cast<jsize>(length));
         if (result) env->SetByteArrayRegion(result, 0, static_cast<jsize>(length), reinterpret_cast<const jbyte*>(output));
     }

@@ -1,6 +1,7 @@
 #include "gccore/film.h"
 #include "film_fast.h"
 #include <csetjmp>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
@@ -9,6 +10,10 @@
 
 namespace gccore {
 namespace {
+using Clock=std::chrono::steady_clock;
+inline void elapsed(uint64_t& total, Clock::time_point from) {
+    total+=static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-from).count());
+}
 // Keep all mutable state in a heap object: no nontrivial stack objects are skipped by longjmp.
 struct Job {
     jpeg_decompress_struct dec{};
@@ -19,6 +24,8 @@ struct Job {
     unsigned long size = 0;
     size_t capacity = 0;
     jpeg_destination_mgr dest{};
+    FilmTimings timings{};
+    Clock::time_point stamp{};
     static void start(j_compress_ptr c) {
         auto* j = static_cast<Job*>(c->client_data);
         j->capacity = 65536;
@@ -55,17 +62,21 @@ struct Job {
     }
 };
 }
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe) {
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings) {
+    if (timings) *timings={};
     if (!out || !outSize) return false;
     *out = nullptr; *outSize = 0;
     if (!input || !size || !validFilm(style) || quality < 1 || quality > 100 ||
         (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
-    const detail::RecipeTransform transform(style==5 ? *recipe : FilmRecipe{});
+    const auto start=timings ? Clock::now() : Clock::time_point{};
+    const detail::RecipeTransform transform = style==5 ? detail::RecipeTransform(*recipe) : detail::RecipeTransform();
     Job* const j = new (std::nothrow) Job;
     if (!j) return false;
+    if (timings) elapsed(j->timings.gradeUs, start);
     j->dec.err = jpeg_std_error(&j->de); j->de.error_exit = Job::fail; j->de.emit_message = Job::warning; j->dec.client_data = j;
     j->enc.err = jpeg_std_error(&j->ee); j->ee.error_exit = Job::fail; j->enc.client_data = j;
     if (setjmp(j->jump)) { delete j; return false; }
+    if (timings) j->stamp=Clock::now();
     jpeg_create_decompress(&j->dec);
     jpeg_mem_src(&j->dec, input, static_cast<unsigned long>(size));
     if (jpeg_read_header(&j->dec, TRUE) != JPEG_HEADER_OK ||
@@ -74,6 +85,7 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         j->dec.progressive_mode || j->dec.num_components != 3) { delete j; return false; }
     j->dec.out_color_space = JCS_RGB;
     jpeg_start_decompress(&j->dec);
+    if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
     jpeg_create_compress(&j->enc);
     j->dest.init_destination = Job::start;
     j->dest.empty_output_buffer = Job::grow;
@@ -89,9 +101,12 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
     jpeg_set_defaults(&j->enc);
     jpeg_set_quality(&j->enc, quality, TRUE);
     jpeg_start_compress(&j->enc, TRUE);
+    if (timings) elapsed(j->timings.encodeUs, j->stamp);
     JSAMPARRAY row = (*j->dec.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&j->dec), JPOOL_IMAGE, j->dec.output_width*3, 1);
     while (j->dec.output_scanline < j->dec.output_height) {
+        if (timings) j->stamp=Clock::now();
         if (jpeg_read_scanlines(&j->dec, row, 1) != 1) { delete j; return false; }
+        if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
         auto* rgb = row[0];
         const auto width = j->dec.output_width;
         if (style == 1) {
@@ -114,17 +129,26 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
                 detail::filmPixelFast<4>(rgb[3*x],rgb[3*x+1],rgb[3*x+2]);
         } else {
             const auto y=j->dec.output_scanline-1;
-            for (JDIMENSION x=0; x<width; ++x) {
-                auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
-                transform.pixel(r,g,b,x,y);
-                if (mono) rgb[x]=r;
-                else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
-            }
+            transform.dispatch([&](auto base, auto grain) {
+                constexpr int Base=decltype(base)::value;
+                constexpr bool Grain=decltype(grain)::value;
+                for (JDIMENSION x=0; x<width; ++x) {
+                    auto r=rgb[3*x], g=rgb[3*x+1], b=rgb[3*x+2];
+                    transform.pixel<Base,Grain>(r,g,b,x,y);
+                    if constexpr (Base==1 || Base==2) rgb[x]=r;
+                    else { rgb[3*x]=r; rgb[3*x+1]=g; rgb[3*x+2]=b; }
+                }
+            });
         }
+        if (timings) { elapsed(j->timings.gradeUs, j->stamp); j->stamp=Clock::now(); }
         if (jpeg_write_scanlines(&j->enc, row, 1) != 1) { delete j; return false; }
+        if (timings) elapsed(j->timings.encodeUs, j->stamp);
     }
+    if (timings) j->stamp=Clock::now();
     jpeg_finish_decompress(&j->dec);
+    if (timings) { elapsed(j->timings.decodeUs, j->stamp); j->stamp=Clock::now(); }
     jpeg_finish_compress(&j->enc);
+    if (timings) { elapsed(j->timings.encodeUs, j->stamp); *timings=j->timings; }
     *out = j->data; *outSize = j->size;
     j->data = nullptr;
     delete j;

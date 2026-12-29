@@ -38,5 +38,26 @@ int main() {
         }
         std::printf("style=%d preview_ms=%.3f jpeg_ms=%.1f bytes=%zu\n",style,preview,ms(b)/3,bytes);
     }
+    // Custom recipes with identical settings across all five base looks.
+    for(int base=0;base<=4;++base){
+        const FilmRecipe r{base,2,-2,1,1,2,-1,3};
+        const auto a=Clock::now();
+        for(int i=0;i<100;++i)
+            if(!filmPreview(nv.data(),nv.size(),960,720,5,pix.data(),pix.size(),&r)) return 3;
+        const double preview=ms(a)/100;
+        uint32_t ph=0,jh=0;
+        for(auto px:pix) ph=ph*31+px;
+        const auto b=Clock::now();
+        size_t bytes=0;
+        for(int i=0;i<3;++i){
+            unsigned char* out=nullptr; unsigned long len=0;
+            if(!filmJpeg(input,size,5,95,&out,&len,&r)) return 4;
+            bytes=len;
+            if(!i) for(size_t j=0;j<len;++j) jh=jh*31+out[j];
+            free(out);
+        }
+        std::printf("base=%d preview_ms=%.3f jpeg_ms=%.1f bytes=%zu previewhash=%08x jpeghash=%08x\n",
+            base,preview,ms(b)/3,bytes,ph,jh);
+    }
     free(input);
 }

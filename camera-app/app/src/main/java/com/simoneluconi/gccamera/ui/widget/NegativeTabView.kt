@@ -40,7 +40,7 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         c.drawRoundRect(rect,dp(4f),dp(4f),edge)
         val vertical=quarterOf(contentRotation)%2==1
         val lever=id==R.id.btn_advance
-        val iconRoom=if(vertical) 0f else minOf(dp(31f),w*.25f)
+        val iconRoom=if(vertical) 0f else if(lever) minOf(dp(52f),w*.38f) else minOf(dp(31f),w*.25f)
         c.save()
         c.rotate(contentRotation,w/2,h/2)
         // Icon placed at the user's left, including when held upside down.
@@ -51,8 +51,12 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
                 c.drawCircle(x+r,cy,r,metalLight)
                 c.drawCircle(x+r,cy,r*.68f,metal)
                 c.save()
-                c.rotate(if(isEnabled) -28f else 0f,x+r,cy)
-                c.drawRoundRect(x+r,cy-dp(3.5f),x+iconRoom-dp(2f),cy+dp(3.5f),dp(3f),dp(3f),if(isEnabled) amber else metalLight)
+                c.rotate(if(isEnabled) -18f else 0f,x+r,cy)
+                c.drawRoundRect(x+r,cy-dp(4.5f),x+iconRoom-dp(3f),cy+dp(4.5f),dp(2f),dp(2f),if(isEnabled) amber else metalLight)
+                for(i in 0..2) {
+                    val grip=x+iconRoom-dp(7f+i*3f)
+                    if(grip>x+r+dp(3f))c.drawRect(grip,cy-dp(3f),grip+dp(1f),cy+dp(3f),metal)
+                }
                 c.restore()
             } else {
                 val cw=iconRoom-dp(5f)

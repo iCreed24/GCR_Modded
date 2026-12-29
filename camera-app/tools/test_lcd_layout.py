@@ -27,6 +27,30 @@ class InstrumentLayoutTest(unittest.TestCase):
         self.assertEqual(self.ids["exposure_wheel"].get(NS + "visibility"), "gone")
         self.assertEqual(self.ids["viewfinder"].get(NS + "layout_width"), "wrap_content")
 
+    def test_film_wind_next_to_cartridge(self):
+        children = list(self.ids["panel"])
+        self.assertEqual(children.index(self.ids["btn_advance"]), children.index(self.ids["btn_film"]) + 1)
+        self.assertLess(children.index(self.ids["btn_advance"]), children.index(self.ids["instrument"]))
+        self.assertEqual(self.ids["btn_advance"].get(NS+"layout_height"), "42dp")
+        self.assertEqual(self.ids["btn_advance"].get(NS+"visibility"), "gone")
+
+    def test_roll_panel_and_submenu_chrome(self):
+        ui = ROOT / "java/com/simoneluconi/gccamera/ui"
+        panel = (ui / "RollPanel.kt").read_text()
+        self.assertIn("LinearLayout.LayoutParams(-1,0,1f)", panel)
+        self.assertIn("root.addView(footer", panel)
+        self.assertIn("for(i in 0 until 36)", panel)
+        self.assertIn("roll.developed", panel)
+        source = (ui / "ViewfinderActivity.kt").read_text()
+        for name in ("showRollLab", "loadRoll", "showRoll", "showRollMaintenance",
+                     "confirmFinishRoll", "confirmDiscard", "confirmResolveBlocked",
+                     "showRecipeActions", "renameRecipe", "confirmDeleteRecipe"):
+            method = source.split("private fun "+name+"(",1)[1].split("\n    private fun ",1)[0]
+            self.assertIn("RollPanel(", method, name)
+            self.assertNotIn("CameraMenu(", method, name)
+        self.assertIn("RollPanel(activity", (ui / "FilmLibraryDialog.kt").read_text())
+        self.assertIn("RollPanel(activity", (ui / "RollArchiveDialog.kt").read_text())
+
     def test_nominal_gc2_height_budget(self):
         def dp(el, attr):
             return float(el.get(NS + attr, "0dp").removesuffix("dp"))

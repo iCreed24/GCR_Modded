@@ -136,7 +136,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var filmBitmapLook: FilmLook? = null
     private var recipeDialog: android.app.AlertDialog? = null
     private var libraryDialog: android.app.Dialog? = null
-    private var libraryActionDialog: android.app.AlertDialog? = null
+    private var libraryActionDialog: android.app.Dialog? = null
     private lateinit var recipeStore: RecipeStore
     private var recipes = RecipeLibrary()
     private var stockBrowser = StockBrowserState()
@@ -819,12 +819,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
     private fun confirmResolveBlocked() {
         if(!rollAvailable())return
-        val dialog=CameraMenu(this)
-            .setTitle("Resolve blocked exposure?")
-            .setMessage("Try normal recovery first. If the final file is invalid, keep its bytes in a quarantined .failed file on the original storage and release the exposure only if no complete copy survives. No existing committed photograph is deleted.")
-            .setPositiveButton("Resolve") {_,_->main.post{if(rollAvailable())recoverRoll(true)}}
-            .setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
+        val panel=RollPanel(this,"Resolve exposure?")
+        panel.note("Try normal recovery first. Invalid final bytes are quarantined on the original storage; release the exposure only if no complete copy survives. No existing committed photograph is deleted.",warning=true)
+        panel.footer("Cancel") {}
+        panel.footer("Resolve",primary=true) {rollAction {recoverRoll(true)}}
+        rollDialog(panel.dialog)
     }
     private fun advanceFilm() {
         if(!rollAvailable()) {rollToast("Wait for the negative to save");return}
@@ -840,78 +839,107 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         refreshActiveRoll();refreshRollCounter()
     }
     private fun rollAvailable()=resumed && !captureHold && !rollRequested && !writer.filmBusy() && !writer.labBusy() && libraryDialog==null && recipeDialog==null && libraryActionDialog==null
-    private fun rollDialog(dialog:android.app.AlertDialog) {
+    private fun rollDialog(dialog:android.app.Dialog) {
         libraryDialog=dialog
         dialog.setOnDismissListener {if(libraryDialog===dialog)libraryDialog=null}
         dialog.setOnKeyListener {_,key,_-> key in listOf(KeyEvent.KEYCODE_CAMERA,KeyEvent.KEYCODE_FOCUS,KeyEvent.KEYCODE_ZOOM_IN,KeyEvent.KEYCODE_ZOOM_OUT)}
         dialog.show()
-        CameraMenu.style(dialog)
+        if(dialog is android.app.AlertDialog) CameraMenu.style(dialog)
         FilmLibraryDialog.position(dialog,this)
     }
+    private fun rollAction(action:()->Unit) { main.post {if(rollAvailable()) action()} }
+
     private fun showRollLab() {
         if(writer.labBusy()) {
             if(labProgress.isNotEmpty() && libraryDialog==null && resumed) {
-                val dialog=CameraMenu(this)
-                    .setTitle(labProgress).setMessage("Development runs one frame at a time.")
-                    .setPositiveButton("Pause after frame") {_,_->labPause.set(true)}
-                    .setNegativeButton("Continue",null).create()
-                rollDialog(dialog)
+                val panel=RollPanel(this,"Film lab")
+                panel.note(labProgress)
+                panel.note("Development runs one frame at a time.")
+                panel.footer("Continue") {}
+                panel.footer("Pause after frame",primary=true) {labPause.set(true)}
+                rollDialog(panel.dialog)
             } else rollToast("Film lab busy")
             return
         }
         if(!rollAvailable())return
         cancelCountdown();hideReview();hideQuickMenu();releaseZoom()
+        if(halfPressed)halfRelease()
         refreshActiveRoll()
         if(rollError) {rollToast("Roll database unavailable");return}
         val roll=activeRoll
-        val choices=mutableListOf<Pair<String,()->Unit>>()
-        if(roll==null) choices.add("Load 36-exposure film" to {loadRoll()})
-        else {
+        val panel=RollPanel(this,if(roll==null)"Film handling" else "Loaded roll",
+            onBack=if(roll==null) ({rollAction {showFilmLibrary()}}) else null)
+        if(roll==null) {
+            panel.section("Selected film")
+            panel.note(filmButton.text)
+            panel.action("Load 36-exposure film","Lock stock and start a roll",primary=true) {rollAction {loadRoll()}}
+        } else {
+            panel.rollHeader(roll)
             if(roll.pending) {
-                choices.add("Recover interrupted save" to {recoverRoll()})
-                choices.add("Resolve blocked exposure" to {confirmResolveBlocked()})
+                panel.section("Interrupted save")
+                panel.action("Recover interrupted save",primary=true) {rollAction {recoverRoll()}}
+                panel.action("Resolve blocked exposure") {rollAction {confirmResolveBlocked()}}
+            } else {
+                if(roll.needsAdvance) panel.action("Wind film",primary=true) {rollAction {advanceFilm()}}
+                panel.action("Finish roll","Store for development",primary=!roll.needsAdvance) {rollAction {confirmFinishRoll(roll.id)}}
             }
-            if(roll.needsAdvance) choices.add("Advance film" to {advanceFilm()})
-            choices.add("Finish roll • ${roll.count}/36" to {
-                runCatching {check(rollStore.finish(roll.id))}.onSuccess {
-                    refreshActiveRoll();refreshRollCounter();refreshFormat();findLastShot()
-                    rollToast("Roll stored in film lab")
-                }.onFailure {rollToast("Cannot finish while a negative is pending")}
-            })
         }
-        choices.add("Film lab / archive" to {showRollArchive()})
-        choices.add("Restore roll backup" to {pickRollBackup()})
-        choices.add("Check storage" to {showRollDiagnostics(null)})
-        if(roll!=null)choices.add("Check loaded roll" to {showRollDiagnostics(roll.id)})
-        if(roll==null) choices.add("Back to film shelf" to {showFilmLibrary()})
-        val dialog=CameraMenu(this)
-            .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"+if(it.dateImprint)" · DATE" else ""} ?: "Film lab")
-            .setItems(choices.map {it.first}.toTypedArray()) {d,which->d.dismiss();main.post {if(rollAvailable())choices[which].second()}}
-            .setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
+        panel.section("Film lab")
+        panel.action("Film lab / archive","Finished rolls and development") {rollAction {showRollArchive()}}
+        panel.section("Maintenance")
+        panel.action("Storage & backups") {rollAction {showRollMaintenance(roll?.id)}}
+        rollDialog(panel.dialog)
     }
+
+    private fun showRollMaintenance(id:String?) {
+        if(!rollAvailable())return
+        val panel=RollPanel(this,"Storage & backups",onBack={rollAction {showRollLab()}})
+        panel.action("Restore roll backup") {rollAction {pickRollBackup()}}
+        panel.action("Check storage") {rollAction {showRollDiagnostics(null)}}
+        if(id!=null)panel.action("Check loaded roll") {rollAction {showRollDiagnostics(id)}}
+        rollDialog(panel.dialog)
+    }
+
+    private fun confirmFinishRoll(id:String) {
+        if(!rollAvailable())return
+        val current=activeRoll?.takeIf {it.id==id && !it.pending} ?: return
+        val panel=RollPanel(this,"Finish ${current.count}/36?",onBack={rollAction {showRollLab()}})
+        panel.rollHeader(current)
+        panel.note("The unused exposures will be closed. The roll will wait in the film lab until you choose to develop it.")
+        panel.footer("Keep shooting") {}
+        panel.footer("Finish",primary=true) {rollAction {
+            runCatching {check(rollStore.finish(id))}.onSuccess {
+                refreshActiveRoll();refreshRollCounter();refreshFormat();findLastShot()
+                rollToast("Roll stored in film lab")
+            }.onFailure {rollToast("Cannot finish while a negative is pending")}
+        }}
+        rollDialog(panel.dialog)
+    }
+
     private fun loadRoll() {
         if(!rollAvailable() || activeRoll!=null) return
         val selected=shot.filmLook
         val label=if(shot.film==FilmSimulation.CUSTOM)shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film)
-        val formContext=android.view.ContextThemeWrapper(this,R.style.Theme_GcCamera_FilmDialog)
-        val pad=(12*resources.displayMetrics.density).toInt()
-        val box=android.widget.LinearLayout(formContext).apply {orientation=android.widget.LinearLayout.VERTICAL;setPadding(pad,pad,pad,pad)}
-        val name=android.widget.EditText(formContext).apply {setSingleLine(true);setText(label.take(40));setBackgroundResource(R.drawable.camera_input_frame);filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
-        val manual=android.widget.CheckBox(formContext).apply {text="Require manual film advance"}
-        val date=android.widget.CheckBox(formContext).apply {text="Date imprint on developed photos (YY.MM.DD)"}
-        box.addView(name); box.addView(manual); box.addView(date)
-        val dialog=CameraMenu(this)
-            .setTitle("Load 36 · $label").setView(box)
-            .setMessage("Film locked; negatives kept on selected storage. No review until development. App removal may delete negatives.")
-            .setPositiveButton("Load",null).setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
-        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val panel=RollPanel(this,"Load 36 exposures",onBack={rollAction {showRollLab()}})
+        panel.section("Film stock")
+        panel.note(label)
+        val name=panel.nameField(label.take(40))
+        panel.section("Shooting")
+        val manual=panel.toggle("Manual advance","Wind the lever after each exposure.")
+        val date=panel.toggle("Date imprint","YY.MM.DD on developed photographs.")
+        panel.note("The film is locked for 36 exposures. Negatives stay on selected storage. No review until development. App removal may delete retained negatives.",warning=true)
+        panel.footer("Cancel") {}
+        panel.footer("Load",primary=true,close=false) {
             try {
-                activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked,date.isChecked)
-                setShot(shot);hideReview();clearLastShot();refreshRollCounter();refreshFormat();dialog.dismiss()
+                if(activeRoll!=null || captureHold || rollRequested || writer.filmBusy() || writer.labBusy() || !resumed) {
+                    rollToast("Roll unavailable")
+                } else {
+                    activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked,date.isChecked)
+                    setShot(shot);hideReview();clearLastShot();refreshRollCounter();refreshFormat();panel.dialog.dismiss()
+                }
             } catch(e:Exception) {rollToast("Cannot load roll; enter a valid name")}
         }
+        rollDialog(panel.dialog)
     }
     private fun showRollArchive(offset:Int=0) {
         if(!rollAvailable())return
@@ -926,27 +954,28 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun showRoll(id:String) {
         if(!rollAvailable())return
         val r=runCatching {rollStore.get(id)}.getOrNull() ?: return
-        val choices=mutableListOf<Pair<String,()->Unit>>()
+        val panel=RollPanel(this,"Roll detail",onBack={rollAction {showRollArchive()}})
+        panel.rollHeader(r)
+        panel.section("Film lab")
         if(r.ready) {
-            choices.add("Browse filmstrip" to {browseRoll(id)})
-            choices.add("Contact sheet" to {showContactSheet(id)})
-            if(rollStore.frames(id).any {!it.discarded})choices.add("Delete retained negatives" to {confirmDiscard(id)})
-        } else if(r.count>0)choices.add("Develop ${r.developed}/${r.count}" to {
+            panel.action("Browse filmstrip",primary=true) {rollAction {browseRoll(id)}}
+            panel.action("Contact sheet") {rollAction {showContactSheet(id)}}
+        } else if(r.count>0)panel.action("Develop ${r.developed}/${r.count}",primary=true) {rollAction {
             labProgress="Developing ${r.name}"
             labPause.set(false)
             writer.runLab({lab.develop(id,{labPause.get()}) {done,total->main.post{labProgress="Developing $done/$total"; filmButton.rollLabel=labProgress}}}) {ok->
                 labProgress="";rollToast(if(ok)"Roll developed" else "Development stopped; retry to resume")
                 if(resumed){refreshRollCounter();showRoll(id);findLastShot()}
             }
-        })
-        if(r.count>0)choices.add("Back up roll ZIP" to {exportRoll(id,false)})
-        choices.add("Check roll files" to {showRollDiagnostics(id)})
-        choices.add("Back to archive" to {showRollArchive()})
-        val dialog=CameraMenu(this)
-            .setTitle("${r.name} · ${r.loadedFilm}")
-            .setItems(choices.map{it.first}.toTypedArray()) {d,i->d.dismiss();main.post{if(rollAvailable())choices[i].second()}}
-            .setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
+        }} else panel.note("No exposures on this roll.")
+        panel.section("Files")
+        if(r.count>0)panel.action("Back up roll ZIP") {rollAction {exportRoll(id,false)}}
+        panel.action("Check roll files") {rollAction {showRollDiagnostics(id)}}
+        if(r.ready && rollStore.frames(id).any {!it.discarded}) {
+            panel.section("Negative storage")
+            panel.action("Delete retained negatives","Developed JPEGs are kept",danger=true) {rollAction {confirmDiscard(id)}}
+        }
+        rollDialog(panel.dialog)
     }
     private fun showContactSheet(id:String) {
         if(!rollAvailable())return
@@ -964,10 +993,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 setImageBitmap(bitmap);adjustViewBounds=true
                 maxHeight=(resources.displayMetrics.heightPixels*.62f).toInt()
             }
-            val dialog=CameraMenu(this)
-                .setTitle("Contact sheet").setView(image)
-                .setPositiveButton("Export JPEG") {_,_->main.post{exportRoll(id,true)}}
-                .setNegativeButton("Back") {_,_->main.post{showRoll(id)}}.create()
+            val panel=RollPanel(this,"Contact sheet",onBack={rollAction {showRoll(id)}})
+            panel.add(image)
+            panel.footer("Export JPEG",primary=true) {rollAction {exportRoll(id,true)}}
+            val dialog=panel.dialog
             rollDialog(dialog)
             dialog.setOnDismissListener {
                 image.setImageDrawable(null);bitmap.recycle()
@@ -998,11 +1027,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         writer.runLab({report=if(id!=null)lab.inspectRoll(id) else lab.inspectStorage(checkNotNull(volume))}) {ok->
             if(!ok)rollToast("Storage check stopped; check the original card")
             else if(rollAvailable()) {
-                val d=CameraMenu(this)
-                    .setTitle(if(id==null)"Storage check" else "Roll file check")
-                    .setMessage(report)
-                    .setPositiveButton("Close",null).create()
-                rollDialog(d)
+                val panel=RollPanel(this,if(id==null)"Storage check" else "Roll file check")
+                panel.note(report.orEmpty(),mono=true)
+                panel.footer("Close") {}
+                rollDialog(panel.dialog)
             }
         }
     }
@@ -1010,32 +1038,34 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(!rollAvailable())return
         val t=storage.current(prefs.saveToInternal)
         if(t==null) {rollToast("Select available storage first");return}
-        val dialog=CameraMenu(this)
-            .setTitle("Restore a finished roll")
-            .setMessage("Choose a roll ZIP. Photos will be restored to the selected storage; new developed JPEGs go to DCIM/GC2_Restored. Existing rolls are never replaced. Allow extra free space for the temporary ZIP.")
-            .setPositiveButton("Choose ZIP") {_,_->main.post {
-                try {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE);type="application/zip"
-                        putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))
-                    },ROLL_ARCHIVE_IMPORT)
-                } catch(_:ActivityNotFoundException) {rollToast("No file picker available")}
-            }}.setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
+        val panel=RollPanel(this,"Restore finished roll",onBack={rollAction {showRollMaintenance(activeRoll?.id)}})
+        panel.note("Choose a roll ZIP. New developed JPEGs go to DCIM/GC2_Restored on the selected storage. Existing rolls are never replaced. Allow extra free space for the temporary ZIP.")
+        panel.footer("Cancel") {}
+        panel.footer("Choose ZIP",primary=true) {rollAction {
+            try {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE);type="application/zip"
+                    putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))
+                },ROLL_ARCHIVE_IMPORT)
+            } catch(_:ActivityNotFoundException) {rollToast("No file picker available")}
+        }}
+        rollDialog(panel.dialog)
     }
     private fun confirmDiscard(id:String) {
         if(!rollAvailable())return
         val frames=runCatching {rollStore.frames(id)}.getOrElse{return}
         val count=frames.count{!it.discarded}
         val bytes=frames.filterNot{it.discarded}.sumOf{it.bytes}
-        val dialog=CameraMenu(this)
-            .setTitle("Delete $count negatives?")
-            .setMessage("Reclaim approximately ${bytes/1048576} MiB. Developed JPEGs and roll history are preserved. Originals cannot be recovered.")
-            .setPositiveButton("Delete negatives") {_,_->writer.runLab({lab.discardNegatives(id)}) {ok->
+        val panel=RollPanel(this,"Delete $count negatives?",onBack={rollAction {showRoll(id)}})
+        panel.note("Reclaim approximately ${bytes/1048576} MiB. Developed JPEGs and roll history are preserved. Originals cannot be recovered.",warning=true)
+        panel.footer("Cancel") {}
+        panel.footer("Delete negatives",danger=true) {rollAction {
+            writer.runLab({lab.discardNegatives(id)}) {ok->
                 rollToast(if(ok)"Negatives deleted" else "Cleanup stopped; originals protected where possible")
                 if(resumed)showRoll(id)
-            }}.setNegativeButton(android.R.string.cancel,null).create()
-        rollDialog(dialog)
+            }
+        }}
+        rollDialog(panel.dialog)
     }
     private fun browseRoll(id:String) {
         if(!rollAvailable() || rollStore.get(id)?.ready!=true)return
@@ -1108,72 +1138,68 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         RecipeEditor.position(dialog, this)
     }
 
-    private fun trackLibraryAction(dialog: android.app.AlertDialog) {
+    private fun trackLibraryAction(dialog: android.app.Dialog) {
         libraryActionDialog=dialog
         dialog.setOnDismissListener { if(libraryActionDialog===dialog) libraryActionDialog=null }
+        dialog.setOnKeyListener {_,key,_-> key in listOf(KeyEvent.KEYCODE_CAMERA,KeyEvent.KEYCODE_FOCUS,KeyEvent.KEYCODE_ZOOM_IN,KeyEvent.KEYCODE_ZOOM_OUT)}
         dialog.show()
-        CameraMenu.style(dialog)
+        FilmLibraryDialog.position(dialog,this)
     }
 
     private fun showRecipeActions(entry: NamedFilmRecipe) {
-        val options=intArrayOf(R.string.library_edit,R.string.library_rename,R.string.library_duplicate,
-            if(entry.favorite) R.string.library_unfavorite else R.string.library_favorite,
-            R.string.library_export,R.string.library_share,R.string.library_delete)
-        val dialog=CameraMenu(this)
-            .setTitle(entry.name).setItems(options.map { getString(it) }.toTypedArray()) { _, which ->
-                when(which) {
-                    0 -> showRecipeEditor(entry)
-                    1 -> renameRecipe(entry)
-                    2 -> {
-                        if(recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) notifyRecipe(R.string.library_full)
-                        else {
-                            val (next,copy)=recipes.add(recipes.suggestName(entry.name),entry.recipe)
-                            if(saveLibrary(next)) selectRecipe(copy)
-                        }
-                    }
-                    3 -> { if(saveLibrary(recipes.toggleFavorite(entry.id))) notifyRecipe(R.string.library_updated) }
-                    4 -> exportRecipe(entry)
-                    5 -> shareRecipe(entry)
-                    6 -> confirmDeleteRecipe(entry)
-                }
-            }.setNegativeButton(android.R.string.cancel,null).create()
-        trackLibraryAction(dialog)
+        val panel=RollPanel(this,entry.name)
+        panel.section("Recipe")
+        panel.action(getString(R.string.library_edit),primary=true) {showRecipeEditor(entry)}
+        panel.action(getString(R.string.library_rename)) {renameRecipe(entry)}
+        panel.action(getString(R.string.library_duplicate)) {
+            if(recipes.recipes.size>=RecipeLibrary.MAX_RECIPES) notifyRecipe(R.string.library_full)
+            else {
+                val (next,copy)=recipes.add(recipes.suggestName(entry.name),entry.recipe)
+                if(saveLibrary(next)) selectRecipe(copy)
+            }
+        }
+        panel.action(getString(if(entry.favorite) R.string.library_unfavorite else R.string.library_favorite)) {
+            if(saveLibrary(recipes.toggleFavorite(entry.id))) notifyRecipe(R.string.library_updated)
+        }
+        panel.section("Files")
+        panel.action(getString(R.string.library_export)) {exportRecipe(entry)}
+        panel.action(getString(R.string.library_share)) {shareRecipe(entry)}
+        panel.section("Remove")
+        panel.action(getString(R.string.library_delete),danger=true) {confirmDeleteRecipe(entry)}
+        trackLibraryAction(panel.dialog)
     }
 
     private fun renameRecipe(entry: NamedFilmRecipe) {
-        val context=android.view.ContextThemeWrapper(this,R.style.Theme_GcCamera_FilmDialog)
-        val input=android.widget.EditText(context).apply {
-            setSingleLine(true); filters=arrayOf(android.text.InputFilter.LengthFilter(RecipeLibrary.MAX_NAME))
-            setText(entry.name);setBackgroundResource(R.drawable.camera_input_frame); selectAll()
-        }
-        val dialog=CameraMenu(context).setTitle(R.string.library_rename).setView(input)
-            .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name=input.text.toString()
-                if(!recipes.canName(name,entry.id)) notifyRecipe(R.string.library_name_invalid)
-                else {
-                    val next=recipes.update(entry.id,name,entry.recipe)
-                    if(saveLibrary(next)) {
-                        if(shot.recipeId==entry.id) setShot(shot.copy(recipeName=next.find(entry.id)!!.name))
-                        dialog.dismiss()
-                    }
+        val panel=RollPanel(this,getString(R.string.library_rename),onBack={showRecipeActions(entry)})
+        val input=panel.nameField(entry.name,"Recipe name",RecipeLibrary.MAX_NAME)
+        input.selectAll()
+        panel.footer(getString(android.R.string.cancel)) {}
+        panel.footer(getString(android.R.string.ok),primary=true,close=false) {
+            val name=input.text.toString()
+            if(!recipes.canName(name,entry.id)) notifyRecipe(R.string.library_name_invalid)
+            else {
+                val next=recipes.update(entry.id,name,entry.recipe)
+                if(saveLibrary(next)) {
+                    if(shot.recipeId==entry.id) setShot(shot.copy(recipeName=next.find(entry.id)!!.name))
+                    panel.dialog.dismiss()
                 }
             }
         }
-        trackLibraryAction(dialog)
+        trackLibraryAction(panel.dialog)
     }
 
     private fun confirmDeleteRecipe(entry: NamedFilmRecipe) {
-        trackLibraryAction(CameraMenu(this)
-            .setTitle(R.string.library_delete).setMessage(getString(R.string.library_delete_confirm,entry.name))
-            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.library_delete) { _, _ ->
-                if(saveLibrary(recipes.remove(entry.id)) && shot.recipeId==entry.id) {
-                    val replacement=recipes.recipes.firstOrNull()
-                    setShot(shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film,
-                        recipe=replacement?.recipe ?: FilmRecipe(),recipeId=replacement?.id,recipeName=replacement?.name))
-                }
-            }.create())
+        val panel=RollPanel(this,getString(R.string.library_delete),onBack={showRecipeActions(entry)})
+        panel.note(getString(R.string.library_delete_confirm,entry.name),warning=true)
+        panel.footer(getString(android.R.string.cancel)) {}
+        panel.footer(getString(R.string.library_delete),danger=true) {
+            if(saveLibrary(recipes.remove(entry.id)) && shot.recipeId==entry.id) {
+                val replacement=recipes.recipes.firstOrNull()
+                setShot(shot.copy(film=if(shot.film==FilmSimulation.CUSTOM) FilmSimulation.STANDARD else shot.film,
+                    recipe=replacement?.recipe ?: FilmRecipe(),recipeId=replacement?.id,recipeName=replacement?.name))
+            }
+        }
+        trackLibraryAction(panel.dialog)
     }
 
     private fun importRecipe() {
@@ -2169,10 +2195,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val manual=activeRoll?.takeIf {it.manualAdvance && !rollError}
         advanceButton.visibility=if(manual!=null) View.VISIBLE else View.GONE
         val advanceReady=manual!=null && manual.needsAdvance && !manual.pending
-        advanceButton.rollLabel="MANUAL ADVANCE"
+        advanceButton.rollLabel="FILM WIND"
         advanceButton.text=when {
-            manual?.pending==true -> "SAVE PENDING"
-            advanceReady -> "ADVANCE ›"
+            manual?.pending==true -> "WAIT"
+            advanceReady -> "WIND ›"
             else -> "READY"
         }
         advanceButton.isEnabled=advanceReady

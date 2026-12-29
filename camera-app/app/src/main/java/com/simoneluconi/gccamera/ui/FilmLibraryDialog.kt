@@ -277,16 +277,37 @@ internal object FilmLibraryDialog {
             val kinds=listOf<StockKind?>(null)+StockKind.entries
             val labels=kinds.map(::kindLabel)+listOf(string(R.string.stock_favorites),
                 string(R.string.stock_recent),string(R.string.stock_originals))
-            CameraMenu(activity).setTitle(R.string.stock_tab).setItems(labels.toTypedArray()) { _, index ->
-                originalsOnly=index==kinds.size+2
-                when(index) {
-                    kinds.size -> filter=StockFilter.FAVORITES
-                    kinds.size+1 -> filter=StockFilter.RECENT
-                    kinds.size+2 -> {filter=StockFilter.ALL;kind=null}
-                    else -> {filter=StockFilter.ALL;kind=kinds[index]}
+            val picker=RollPanel(activity,"Stock category")
+            picker.section("Film types")
+            labels.forEachIndexed { index, label ->
+                if(index==kinds.size) picker.section("Library")
+                val active=when(index) {
+                    kinds.size -> filter==StockFilter.FAVORITES
+                    kinds.size+1 -> filter==StockFilter.RECENT
+                    kinds.size+2 -> originalsOnly
+                    else -> !originalsOnly && filter==StockFilter.ALL && kind==kinds[index]
                 }
-                renderShelf()
-            }.setNegativeButton(android.R.string.cancel,null).show().also { position(it,activity) }
+                picker.action(label,primary=active) {
+                    originalsOnly=index==kinds.size+2
+                    when(index) {
+                        kinds.size -> filter=StockFilter.FAVORITES
+                        kinds.size+1 -> filter=StockFilter.RECENT
+                        kinds.size+2 -> {filter=StockFilter.ALL;kind=null}
+                        else -> {filter=StockFilter.ALL;kind=kinds[index]}
+                    }
+                    renderShelf()
+                }
+            }
+            // Close the child when its owning shelf is dismissed (including Activity pause).
+            val listener=object:View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v:View) {}
+                override fun onViewDetachedFromWindow(v:View) {picker.dialog.dismiss()}
+            }
+            root.addOnAttachStateChangeListener(listener)
+            picker.dialog.setOnDismissListener {root.removeOnAttachStateChangeListener(listener)}
+            picker.dialog.setOnKeyListener {_,key,_-> key in listOf(KeyEvent.KEYCODE_CAMERA,KeyEvent.KEYCODE_FOCUS,KeyEvent.KEYCODE_ZOOM_IN,KeyEvent.KEYCODE_ZOOM_OUT)}
+            picker.dialog.show()
+            position(picker.dialog,activity)
         }
 
         val searchRender=Runnable { if(dialog.isShowing) renderShelf() }

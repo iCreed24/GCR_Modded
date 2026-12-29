@@ -1,55 +1,127 @@
 #!/usr/bin/env python3
-"""Reproducibly pack the six pinned G'MIC .cube exports; no network needed.
-Supply a directory with the original collection's luts/ tree. See NOTICE.txt.
+"""Repack pinned G'MIC .cube exports and generate the Kotlin/native catalog.
+Pass a checkout of YahiaAngelo/Film-Luts at the commit in NOTICE.txt.
+No network access is required. Use --check to compare without writing.
 """
 import argparse
 import base64
 import hashlib
+import json
 import math
 from pathlib import Path
 
-# Order is the persisted FilmRecipe base ID (5 through 10).
-SOURCES = [
-    ("negative_new/kodak_portra_160", "dc7a832737c22ca0a2056cc244047e0e08872fa4143bd9c4bb0f60fc89748120"),
-    ("negative_new/kodak_portra_800", "12372330c6dcf1f43475c700515be7817bbc89c7e5a5aa26ff8e8065e19e96aa"),
-    ("colorslide/fuji_velvia_100_generic", "0a455565ce788143cdb1e6c214ed571fa557f31b052a711408fc60231ef36708"),
-    ("colorslide/kodak_kodachrome_64", "6fce987295dac264a689a8ef1b1b3a407f26ffcb3f6d81a356ebc5d9c565d0b4"),
-    ("bw/kodak_t-max_400", "3d5932c8bb4f277043cc25439de7e0c3a694df7a2b67ddaa411a3bc025af7c15"),
-    ("bw/fuji_neopan_acros_100", "a2bad0a9abd1334695a5d63c4da5ba8ca0bc6ad2fe9f60719441095b1fd2509b"),
-]
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "app/src/main/assets/film_luts"
+KOTLIN = ROOT / "app/src/main/java/com/simoneluconi/gccamera/camera/FilmLutCatalog.kt"
+NATIVE = ROOT / "gccore/src/film_lut_catalog.h"
+MANIFEST = Path(__file__).with_name("film_luts.tsv")
+EDGE = 13
+BYTES = EDGE**3 * 3
+CHUNK = 6
 
-def pack(root):
-    result = bytearray()
-    for index, (path, digest) in enumerate(SOURCES):
-        raw = (root / "luts" / (path + ".cube")).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != digest:
-            raise ValueError("unexpected source checksum: " + path)
-        rows = []
-        headers = {}
-        for line in raw.decode().splitlines():
-            fields = line.strip().split()
-            if not fields or fields[0].startswith("#") or fields[0] == "TITLE":
-                continue
-            if fields[0] in ("LUT_3D_SIZE", "DOMAIN_MIN", "DOMAIN_MAX"):
-                headers[fields[0]] = fields[1:]
-                continue
-            rgb = [float(v) for v in fields]
-            if len(rgb) != 3 or not all(math.isfinite(v) and 0 <= v <= 1 for v in rgb):
-                raise ValueError("unsupported LUT value")
-            if index >= 4 and len(set(rgb)) != 1:
-                raise ValueError("non-monochrome LUT")
-            rows.extend(int(v * 255 + 0.5) for v in rgb)
-        if (headers.get("LUT_3D_SIZE") != ["13"] or
-            list(map(float, headers.get("DOMAIN_MIN", []))) != [0,0,0] or
-            list(map(float, headers.get("DOMAIN_MAX", []))) != [1,1,1] or
-            len(rows) != 13**3 * 3):
-            raise ValueError("unexpected cube geometry")
-        result.extend(rows)
-    return base64.encodebytes(result)
+def manifest():
+    rows = [line.split("\t") for line in MANIFEST.read_text().splitlines()
+            if line and not line.startswith("#")]
+    assert all(len(row) == 6 for row in rows)
+    assert [int(row[0]) for row in rows] == list(range(5,5+len(rows)))
+    assert len({r[1] for r in rows}) == len(rows)
+    assert all(r[3] in ("neg","slide","xpro","bw") for r in rows)
+    return rows
+
+def pack_one(root, row):
+    _, key, _, kind, path, digest = row
+    raw = (root / "luts" / (path + ".cube")).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("unexpected source checksum: " + path)
+    values = bytearray()
+    headers = {}
+    for line in raw.decode().splitlines():
+        fields = line.strip().split()
+        if not fields or fields[0].startswith("#") or fields[0] == "TITLE":
+            continue
+        if fields[0] in ("LUT_3D_SIZE", "DOMAIN_MIN", "DOMAIN_MAX"):
+            headers[fields[0]] = fields[1:]
+            continue
+        rgb = [float(v) for v in fields]
+        if len(rgb) != 3 or not all(math.isfinite(v) and 0 <= v <= 1 for v in rgb):
+            raise ValueError("unsupported LUT value: " + key)
+        if kind == "bw" and len(set(rgb)) != 1:
+            raise ValueError("non-monochrome LUT: " + key)
+        values.extend(int(v * 255 + 0.5) for v in rgb)
+    if (headers.get("LUT_3D_SIZE") != [str(EDGE)] or
+        list(map(float, headers.get("DOMAIN_MIN", []))) != [0,0,0] or
+        list(map(float, headers.get("DOMAIN_MAX", []))) != [1,1,1] or
+        len(values) != BYTES):
+        raise ValueError("unexpected cube geometry: " + key)
+    return bytes(values)
+
+def asset_names(rows):
+    return ["stocks.b64" if i==0 else f"stocks-{rows[i][0]}-{rows[min(i+CHUNK,len(rows))-1][0]}.b64"
+            for i in range(0,len(rows),CHUNK)]
+
+def metadata(rows, data):
+    assert len(data) == len(rows)*BYTES
+    mono = [int(r[0]) for r in rows if r[3]=="bw"]
+    def strings(xs):
+        return ",\n        ".join(json.dumps(x,ensure_ascii=False) for x in xs)
+    kt = f"""package com.simoneluconi.gccamera.camera
+
+// Generated by tools/pack_film_luts.py from tools/film_luts.tsv.
+// Stable recipe base IDs: append only, never reorder.
+object FilmLutCatalog {{
+    val keys = listOf(
+        {strings([r[1] for r in rows])}
+    )
+    val labels = listOf(
+        {strings([r[2] for r in rows])}
+    )
+    val assetNames = listOf(
+        {strings(asset_names(rows))}
+    )
+    const val FIRST = 5
+    const val LAST = {rows[-1][0]}
+    const val COUNT = LAST-FIRST+1
+    const val BYTES = COUNT * 13 * 13 * 13 * 3
+    const val SHA256 = "{hashlib.sha256(data).hexdigest()}"
+    private val monoBases = setOf({", ".join(map(str,mono))})
+    @Volatile var ready = true
+        internal set
+    fun isLut(base: Int) = base in FIRST..LAST
+    fun isMono(base: Int) = base in 1..2 || base in monoBases
+    fun baseFor(key: String): Int? = keys.indexOf(key).takeIf {{ it >= 0 }}?.plus(FIRST)
+    fun label(base: Int): String? = labels.getOrNull(base-FIRST)
+}}
+"""
+    native = f"""#pragma once
+// Generated by tools/pack_film_luts.py from tools/film_luts.tsv.
+// Stable recipe base IDs: append only, never reorder.
+namespace gccore::detail {{
+constexpr int LUT_FIRST=5, LUT_LAST={rows[-1][0]}, LUT_COUNT=LUT_LAST-LUT_FIRST+1;
+constexpr bool monoBase(int base) {{
+    switch(base) {{
+        case 1: case 2: {" ".join(f"case {i}:" for i in mono)} return true;
+        default: return false;
+    }}
+}}
+}}
+"""
+    return {KOTLIN:kt.encode(),NATIVE:native.encode()}
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("collection",type=Path)
+    parser.add_argument("--check",action="store_true")
+    args=parser.parse_args()
+    rows=manifest()
+    data=b"".join(pack_one(args.collection,r) for r in rows)
+    outputs=metadata(rows,data)
+    for i,name in enumerate(asset_names(rows)):
+        outputs[ASSETS/name]=base64.encodebytes(data[i*CHUNK*BYTES:(i+1)*CHUNK*BYTES])
+    for p,content in outputs.items():
+        if args.check:
+            assert p.read_bytes()==content, f"outdated: {p}"
+        else:
+            p.write_bytes(content)
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("collection", type=Path)
-    parser.add_argument("output", type=Path)
-    args = parser.parse_args()
-    args.output.write_bytes(pack(args.collection))
+    main()

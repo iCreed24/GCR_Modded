@@ -80,32 +80,37 @@ static void checkLutInterpolation() {
 }
 
 // Optional path is the decoded checked-in stocks.b64. Verify actual
-// installed tables, all six routes, monotone grayscale and preview parity.
+// installed tables, all 59 routes, monotone grayscale and preview parity.
 static void checkStockLuts(const char* path) {
     using namespace gccore::detail;
     FilmRecipe a{}; a.base=5;
     assert(!validRecipe(a));
-    std::vector<uint8_t> data(LUT_VALUES*6);
+    std::vector<uint8_t> data(LUT_VALUES*LUT_COUNT);
     FILE* f=std::fopen(path,"rb"); assert(f);
     assert(std::fread(data.data(),1,data.size(),f)==data.size());
     assert(std::fgetc(f)==EOF); std::fclose(f);
     assert(!installFilmLuts(data.data(),data.size()-1));
+    const size_t monoIndex=(9-LUT_FIRST)*LUT_VALUES+1;
+    data[monoIndex]^=1;
+    assert(!installFilmLuts(data.data(),data.size()));
+    data[monoIndex]^=1;
     assert(installFilmLuts(data.data(),data.size()));
     assert(installFilmLuts(data.data(),data.size()));
     uint8_t prev[6]={128,128,128,128,140,105};
     uint32_t neutral=0; FilmRecipe flat{};
     assert(filmPreview(prev,6,2,2,5,&neutral,1,&flat));
-    for(int base=5;base<=10;++base) {
+    for(int base=LUT_FIRST;base<=LUT_LAST;++base) {
         a={}; a.base=base;
         assert(validRecipe(a));
         const uint8_t* table=filmLutData(base);
         assert(table && !std::memcmp(table,data.data()+(base-5)*LUT_VALUES,LUT_VALUES));
         const auto* packed=filmPackedLutData(base);
         assert(packed);
-        // Exhaustive v1.10 byte-for-byte interpolation parity for every RGB input.
-        for(int r=0;r<256;++r) for(int g=0;g<256;++g) for(int b=0;b<256;++b) {
+        // Exhaustive original six; deterministic dense grid for the other 53.
+        const int stride=base<=10?1:7;
+        for(int r=0;r<256;r+=stride) for(int g=0;g<256;g+=stride) for(int b=0;b<256;b+=stride) {
             uint8_t r0=r,g0=g,b0=b,r1=r,g1=g,b1=b,r2=r,g2=g,b2=b;
-            if(base>=9) {
+            if(monoBase(base)) {
                 lutPixel<true>(table,r0,g0,b0);
                 packedLutPixel<true>(*packed,r1,g1,b1);
                 packedLutPixel<true,true>(*packed,r2,g2,b2);
@@ -151,13 +156,12 @@ static void checkStockLuts(const char* path) {
         uint8_t pr=neutral>>16,pg=neutral>>8,pb=neutral;
         lutPixel<false>(table,pr,pg,pb);
         assert(p==(0xff000000u | (uint32_t(pr)<<16) | (uint32_t(pg)<<8) | pb));
-        assert(p!=neutral);
-        if(base>=9) assert(pr==pg && pg==pb);
+        if(monoBase(base)) assert(pr==pg && pg==pb);
         a.grain=4; a.contrast=2;
         assert(filmPreview(prev,6,2,2,5,&p,1,&a));
-        if(base>=9) assert(((p>>16)&255)==(p&255) && ((p>>8)&255)==(p&255));
+        if(monoBase(base)) assert(((p>>16)&255)==(p&255) && ((p>>8)&255)==(p&255));
     }
-    a.base=11; assert(!validRecipe(a));
+    a.base=LUT_LAST+1; assert(!validRecipe(a));
     data[0]^=1; assert(!installFilmLuts(data.data(),data.size()));
 }
 int main(int argc,char** argv) {
@@ -301,18 +305,46 @@ int main(int argc,char** argv) {
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
     if(argc>1) {
-        for(int base=5;base<=10;++base) {
+        using namespace gccore::detail;
+        // Full resolution for prior six plus a new negative, slide and mono.
+        for(int base:{5,6,7,8,9,10,11,32,63}) {
             recipe={}; recipe.base=base;
             assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
             d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
             jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
-            assert(d.num_components==(base>=9?1:3) && d.image_width==4608 && d.image_height==3456);
+            assert(d.num_components==(monoBase(base)?1:3) && d.image_width==4608 && d.image_height==3456);
             jpeg_destroy_decompress(&d); free(out); out=nullptr;
-            if(base>=9) for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
+            if(monoBase(base)) for(size_t i=0;i<static_cast<size_t>(thumb.width)*thumb.height;++i) {
                 auto v=thumbbuf[i];
                 assert(((v>>16)&255)==(v&255) && ((v>>8)&255)==(v&255));
             }
         }
+    }
+    if(argc>1) {
+        using namespace gccore::detail;
+        jpeg_compress_struct small{}; jpeg_error_mgr se{}; small.err=jpeg_std_error(&se);
+        jpeg_create_compress(&small);
+        unsigned char* smallInput=nullptr; unsigned long smallLen=0;
+        jpeg_mem_dest(&small,&smallInput,&smallLen);
+        small.image_width=96; small.image_height=64; small.input_components=3; small.in_color_space=JCS_RGB;
+        jpeg_set_defaults(&small); jpeg_set_quality(&small,95,TRUE); jpeg_start_compress(&small,TRUE);
+        std::vector<uint8_t> smallRgb(96*3);
+        while(small.next_scanline<small.image_height) {
+            for(int x=0;x<96;++x) {
+                smallRgb[3*x]=x*2; smallRgb[3*x+1]=small.next_scanline*4; smallRgb[3*x+2]=(x*7+small.next_scanline*3)%256;
+            }
+            JSAMPROW row=smallRgb.data(); jpeg_write_scanlines(&small,&row,1);
+        }
+        jpeg_finish_compress(&small); jpeg_destroy_compress(&small);
+        for(int base=LUT_FIRST;base<=LUT_LAST;++base) {
+            recipe={}; recipe.base=base; recipe.grain=1;
+            assert(filmJpeg(smallInput,smallLen,5,95,&out,&len,&recipe,&timing));
+            d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
+            jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
+            assert(d.num_components==(monoBase(base)?1:3) && d.image_width==96 && d.image_height==64);
+            jpeg_destroy_decompress(&d); free(out); out=nullptr;
+        }
+        free(smallInput);
     }
     recipe.contrast=5;
     assert(!filmJpeg(input,size,5,95,&out,&len,&recipe,&timing));

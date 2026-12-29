@@ -4,16 +4,17 @@ https://creativecommons.org/licenses/by-sa/4.0/
 Original G'MIC film emulations: https://patdavid.net/2013/08/film-emulation-presets-in-gmic-gimp/
 Source .cube exports: Yahia Angelo, https://github.com/YahiaAngelo/Film-Luts
 Commit af957b631a304e6be94778b96cb3395de3438e9f (see accompanying MIT notice).
-Source file paths and SHA-256 checksums: camera-app/tools/pack_film_luts.py.
+Source file paths and SHA-256 checksums: camera-app/tools/film_luts.tsv.
 Referenced by M-Film: https://github.com/HNGSeries/mfilm-canon-film-simulation
 (THIRD_PARTY.md, ml-dev/films/filmluts.sha256).
 Modifications: quantized original 13x13x13 normalized RGB data to unsigned
-8-bit values, concatenated in recipe-base order 5-10 and encoded as Base64.
+8-bit values, concatenated in recipe-base order 5-63 and encoded as Base64.
 No resampling or sensor calibration. Data remains CC BY-SA 4.0, separate
 from the GPL camera code. Film names are descriptive; not endorsed by
 the film makers.
 
-Order: Portra 160, Portra 800, Velvia 100, Kodachrome 64, T-MAX 400, Acros 100.
+Order: see tools/film_luts.tsv. The first six IDs (5-10) are unchanged.
 These are G'MIC finished-photo looks, not measured film response. M-Film
-currently uses spectral-model tables for the first four of these stocks;
+currently uses spectral-model tables for Portra 160/800, Pro 400H,
+Velvia 100, Provia 100F and Kodachrome 64;
 the GC2 versions here are alternatives, not identical to M-Film.

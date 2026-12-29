@@ -9,7 +9,7 @@ using Clock=std::chrono::steady_clock;
 static double ms(Clock::time_point t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();}
 int main(int argc,char** argv) {
     if(argc!=2) return 1;
-    std::vector<uint8_t> lut(13*13*13*3*6);
+    std::vector<uint8_t> lut(detail::LUT_VALUES*detail::LUT_COUNT);
     FILE* f=std::fopen(argv[1],"rb"); if(!f) return 2;
     bool read=std::fread(lut.data(),1,lut.size(),f)==lut.size() && std::fgetc(f)==EOF;
     std::fclose(f);

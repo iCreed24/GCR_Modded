@@ -380,7 +380,12 @@ internal object FilmLibraryDialog {
             FilmSimulation.MONO_CONTRAST -> 0xffa3a4a2
             FilmSimulation.NEGATIVE_PASTEL -> 0xffb1bc91
             FilmSimulation.CINEMA_SOFT -> 0xffbc967e
-            FilmSimulation.CUSTOM -> when(base) { 1,2,9,10 -> 0xffb5b3ac; 3 -> 0xffb1bc91; 4 -> 0xffbc967e; else -> 0xffaa8dc3 }
+            FilmSimulation.CUSTOM -> when {
+                com.simoneluconi.gccamera.camera.FilmLutCatalog.isMono(base ?: -1) -> 0xffb5b3ac
+                base==3 -> 0xffb1bc91
+                base==4 -> 0xffbc967e
+                else -> 0xffaa8dc3
+            }
         }.toInt()
 
     /** Each frame connects to the next through a continuous perforated film rail. */

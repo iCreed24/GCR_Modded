@@ -10,7 +10,7 @@ data class FilmStock(val key: String, val name: String, val speed: Int, val kind
 }
 
 /** The 79 stock choices in M-Film's films.py, filmluts.py and spektra.py (catalog only).
- * Six stocks optionally use G’MIC/Pat David tables (see assets/film_luts/NOTICE.txt).
+ * 59 stocks optionally use G’MIC/Pat David tables (see assets/film_luts/NOTICE.txt).
  * Remaining entries are independently tuned GC2 starting points.
  */
 object FilmStockCatalog {

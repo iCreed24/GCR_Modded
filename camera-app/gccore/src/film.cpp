@@ -6,9 +6,9 @@
 
 namespace gccore {
 namespace {
-constexpr size_t lutBytes=detail::LUT_VALUES*(detail::LUT_LAST-detail::LUT_FIRST+1);
+constexpr size_t lutBytes=detail::LUT_VALUES*detail::LUT_COUNT;
 uint8_t tables[lutBytes]{};
-detail::PackedFilmLut packedTables[detail::LUT_LAST-detail::LUT_FIRST+1]{};
+detail::PackedFilmLut packedTables[detail::LUT_COUNT]{};
 std::mutex lutLock;
 std::atomic<bool> lutReady{false};
 }
@@ -16,8 +16,14 @@ bool installFilmLuts(const uint8_t* data,size_t size) {
     if (!data || size!=lutBytes) return false;
     std::lock_guard<std::mutex> lock(lutLock);
     if (lutReady.load(std::memory_order_acquire)) return std::memcmp(tables,data,size)==0;
+    for(int base=detail::LUT_FIRST;base<=detail::LUT_LAST;++base) {
+        if(!detail::monoBase(base)) continue;
+        const auto* row=data+(base-detail::LUT_FIRST)*detail::LUT_VALUES;
+        for(int i=0;i<detail::LUT_VALUES;i+=3)
+            if(row[i]!=row[i+1] || row[i]!=row[i+2]) return false;
+    }
     std::memcpy(tables,data,size);
-    for(int i=0;i<=detail::LUT_LAST-detail::LUT_FIRST;++i)
+    for(int i=0;i<detail::LUT_COUNT;++i)
         detail::packFilmLut(tables+i*detail::LUT_VALUES,packedTables[i]);
     lutReady.store(true,std::memory_order_release);
     return true;

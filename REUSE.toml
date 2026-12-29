@@ -44,7 +44,7 @@ SPDX-License-Identifier = "IJG AND BSD-3-Clause AND Zlib"
 
 # Film LUT data is an independently licensed asset read by the camera app.
 [[annotations]]
-path = "camera-app/app/src/main/assets/film_luts/stocks.b64"
+path = "camera-app/app/src/main/assets/film_luts/stocks*.b64"
 precedence = "override"
 SPDX-FileCopyrightText = "2013 Pat David (https://patdavid.net)"
 SPDX-License-Identifier = "CC-BY-SA-4.0"

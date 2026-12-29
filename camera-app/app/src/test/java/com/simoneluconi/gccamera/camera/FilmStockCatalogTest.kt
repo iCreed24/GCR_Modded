@@ -22,6 +22,11 @@ class FilmStockCatalogTest {
         assertNull(FilmStockCatalog.find("missing"))
     }
     @Test fun lutBasesAreStableAndSurviveSerialization() {
+        assertEquals(listOf("portra160","portra800","velvia100","kodachrome64","tmax400","acros100"),
+            FilmLutCatalog.keys.take(6))
+        assertEquals(59,FilmLutCatalog.COUNT)
+        assertEquals(59,FilmLutCatalog.labels.size)
+        assertEquals(20,FilmLutCatalog.keys.indices.count { FilmLutCatalog.isMono(it+FilmLutCatalog.FIRST) })
         for ((i,key) in FilmLutCatalog.keys.withIndex()) {
             val recipe=FilmStockCatalog.find("stock:$key")!!.recipe
             assertEquals(i+5,recipe.base)
@@ -29,7 +34,7 @@ class FilmStockCatalogTest {
             assertEquals(0,recipe.contrast)
             assertEquals(0,recipe.saturation)
         }
-        assertEquals(6,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
+        assertEquals(59,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
     }
     @Test fun catalogDoesNotConsumePersonalSlotsAndCopiesAreIndependent() {
         val stock=FilmStockCatalog.find("stock:portra400")!!

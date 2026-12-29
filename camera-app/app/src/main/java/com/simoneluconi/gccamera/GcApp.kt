@@ -12,12 +12,22 @@ class GcApp : Application() {
         super.onCreate()
         Prefs(this).applyTheme()
         FilmLutCatalog.ready = runCatching {
-            val bytes = assets.open("film_luts/stocks.b64").bufferedReader().use { Base64.decode(it.readText(), Base64.DEFAULT) }
+            val bytes = ByteArray(FilmLutCatalog.BYTES)
+            var offset = 0
+            for (name in FilmLutCatalog.assetNames) {
+                val chunk = assets.open("film_luts/$name").bufferedReader().use {
+                    Base64.decode(it.readText(), Base64.DEFAULT)
+                }
+                check(chunk.size <= bytes.size-offset)
+                chunk.copyInto(bytes,offset)
+                offset += chunk.size
+            }
+            check(offset == bytes.size)
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { "%02x".format(it.toInt() and 255) }
-            check(digest == "e2f02a4b5781b4f056463d0e38a147ab72c0bfd95a5cfb29a97268cb6019d173")
+            check(digest == FilmLutCatalog.SHA256)
             NativeFilm.installLuts(bytes)
         }.onFailure { Log.e("GcFilm", "Stock LUT initialization failed", it) }.getOrDefault(false)
-        Log.i("GcFilm", "stockLutsReady=${FilmLutCatalog.ready} lutKernel=${runCatching { NativeFilm.lutKernel() }.getOrDefault("unavailable")}")
+        Log.i("GcFilm", "stockLutsReady=${FilmLutCatalog.ready} lutCount=${if (FilmLutCatalog.ready) FilmLutCatalog.COUNT else 0} lutKernel=${runCatching { NativeFilm.lutKernel() }.getOrDefault("unavailable")}")
     }
 }

@@ -90,7 +90,7 @@ class FilmSimulationTest {
     @Test fun recipesRoundTripAndRejectMalformedSettings() {
         val custom = FilmRecipe(4, -4, 3, 2, -2, 1, -3, 4, 6500)
         assertEquals(custom, FilmRecipe.decode(custom.encode()))
-        for (bad in listOf(null, "", "9,0,0,0,0,0,0,0,0,0", "1,11,0,0,0,0,0,0,0,0",
+        for (bad in listOf(null, "", "9,0,0,0,0,0,0,0,0,0", "1,64,0,0,0,0,0,0,0,0",
             "1,0,5,0,0,0,0,0,0,0", "1,0,0,0,0,0,0,0,-1,0", "1,0,0,0,0,0,0,0,x,0", "1,0,0,0,0,0,0,0,0,1000")) {
             assertEquals(FilmRecipe(), FilmRecipe.decode(bad))
         }

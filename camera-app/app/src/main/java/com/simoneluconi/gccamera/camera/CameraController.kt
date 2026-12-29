@@ -87,15 +87,11 @@ class CameraController(private val listener: Listener) {
     private var filmSaving = false
     private val previewQuality = FilmPreviewQuality()
     private var lastAnalysisMs = 0L
-    private var previewMetricStart = 0L
-    private var previewMetricFrames = 0
-    private var previewMetricRenderMs = 0L
+    private val previewMetrics = FilmPreviewMetrics()
+    private var previewLiveTv: Double? = null
+    private var previewLiveIso: Int? = null
 
-    private fun resetPreviewMetrics() {
-        previewMetricStart = 0L
-        previewMetricFrames = 0
-        previewMetricRenderMs = 0L
-    }
+    private fun resetPreviewMetrics() = previewMetrics.reset()
 
     fun setFilmSaving(saving: Boolean) = handler.post {
         if (filmSaving != saving) resetPreviewMetrics()
@@ -420,6 +416,8 @@ class CameraController(private val listener: Listener) {
         } else {
             cam.setPreviewCallbackWithBuffer(null)
             frameArmed = false
+            handler.removeCallbacks(rearm)
+            resetPreviewMetrics()
         }
     }
 
@@ -935,9 +933,12 @@ class CameraController(private val listener: Listener) {
         override fun run() {
             val cam = camera ?: return
             if (state == State.IDLE) {
+                val pollStart=SystemClock.uptimeMillis()
                 try {
                     val p = cam.parameters
                     val status = LiveStatus.from(p)
+                    previewLiveTv=status.liveTv
+                    previewLiveIso=status.liveIso
                     plannedShotSeconds = status.shotTv?.let { 2.0.pow(-it) }
                     main.post { listener.onStatus(status) }
                     // Meter calibration aid: `setprop log.tag.GcLive D` to trace the ISP's registers
@@ -949,6 +950,9 @@ class CameraController(private val listener: Listener) {
                             "afraw=${p.get("af-result-raw")} faces=${p.get("face-count")}")
                     }
                 } catch (_: RuntimeException) {
+                } finally {
+                    if ((appliedFilm?.look?.software ?: 0) != 0)
+                        previewMetrics.polled(SystemClock.uptimeMillis()-pollStart)
                 }
             }
             handler.postDelayed(this, POLL_MS)
@@ -964,6 +968,7 @@ class CameraController(private val listener: Listener) {
         if (!frameArmed) {
             cam.addCallbackBuffer(buf)
             frameArmed = true
+            if ((appliedFilm?.look?.software ?: 0) != 0) previewMetrics.bufferQueued(SystemClock.uptimeMillis())
         }
     }
 
@@ -975,6 +980,7 @@ class CameraController(private val listener: Listener) {
             frameBuffer?.let {
                 cam.addCallbackBuffer(it)
                 frameArmed = true
+                if ((appliedFilm?.look?.software ?: 0) != 0) previewMetrics.bufferQueued(SystemClock.uptimeMillis())
             }
         }
     }
@@ -983,57 +989,67 @@ class CameraController(private val listener: Listener) {
         frameArmed = false
         val look = appliedFilm?.look ?: FilmLook(FilmSimulation.STANDARD)
         val style = look.software
+        val lut = style == 5 && FilmLutCatalog.isLut(look.recipe?.base ?: -1)
+        val now = SystemClock.uptimeMillis()
+        if (style != 0) previewMetrics.callback(now)
         if (data == null || data.size < PREVIEW_W * PREVIEW_H * 3 / 2) {
+            if (style != 0) {
+                previewMetrics.invalid()
+                previewMetrics.scheduled(now,FRAME_MS)
+            }
             handler.postDelayed(rearm, FRAME_MS)
             return@PreviewCallback
         }
-        val now = SystemClock.uptimeMillis()
         if(proofRequest!=null) renderProof(data,look)
         if (now - lastAnalysisMs >= FRAME_MS) {
+            val analysisStart=SystemClock.uptimeMillis()
             analyse(data)
+            if (style != 0) previewMetrics.analysed(SystemClock.uptimeMillis()-analysisStart)
             lastAnalysisMs = now
         }
-        if (style != 0 && previewing() && filmFramePending.compareAndSet(false, true)) {
-            val start = SystemClock.uptimeMillis()
-            // 320x240 during saves or a sustained slow LUT preview. JPEG resolution is unaffected.
-            val lut = style == 5 && FilmLutCatalog.isLut(look.recipe?.base ?: -1)
-            val step = previewQuality.step(lut, filmSaving)
-            val pixels = try {
-                val reusable = if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
-                    else filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
-                reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), step, it) }
-            } catch (e: LinkageError) {
-                Log.e(TAG, "film preview unavailable", e)
-                null
-            } catch (e: OutOfMemoryError) {
-                Log.e(TAG, "film preview memory", e)
-                null
-            }
-            val renderMs = SystemClock.uptimeMillis() - start
-            main.post {
-                try { listener.onFilmPreview(look, step, pixels) } finally { filmFramePending.set(false) }
-            }
-            if (pixels != null) {
-                if (previewMetricStart == 0L) previewMetricStart = start
-                previewMetricFrames++
-                previewMetricRenderMs += renderMs
-                val elapsed = start - previewMetricStart
-                if (elapsed >= 2000L) {
-                    Log.i("GcFilm", "preview frames=$previewMetricFrames windowMs=$elapsed avgRenderMs=${previewMetricRenderMs / previewMetricFrames} saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step}")
-                    previewMetricStart = start
-                    previewMetricFrames = 0
-                    previewMetricRenderMs = 0L
+        // 320x240 during saves or a sustained slow LUT preview. JPEG resolution is unaffected.
+        val step = previewQuality.step(lut, filmSaving)
+        if (style != 0 && previewing()) {
+            if (filmFramePending.compareAndSet(false, true)) {
+                val start = SystemClock.uptimeMillis()
+                val pixels = try {
+                    val reusable = if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
+                        else filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
+                    reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), step, it) }
+                } catch (e: LinkageError) {
+                    Log.e(TAG, "film preview unavailable", e)
+                    null
+                } catch (e: OutOfMemoryError) {
+                    Log.e(TAG, "film preview memory", e)
+                    null
                 }
-                if (previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis())) {
+                val posted = SystemClock.uptimeMillis()
+                val renderMs = posted-start
+                val generation = previewMetrics.generation
+                main.post {
+                    val uiStart = SystemClock.uptimeMillis()
+                    try { listener.onFilmPreview(look, step, pixels) } finally {
+                        previewMetrics.uiDone(generation,posted,uiStart,SystemClock.uptimeMillis())
+                        filmFramePending.set(false)
+                    }
+                }
+                previewMetrics.rendered(renderMs,pixels!=null)
+                if (pixels != null && previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis())) {
                     Log.i("GcFilm", "previewQuality=adaptive base=${look.recipe?.base} step=${previewQuality.step(lut, false)} lastRenderMs=$renderMs")
                     resetPreviewMetrics()
                 }
-            }
+            } else previewMetrics.skipped()
         }
-        // Back-pressure: only one pending bitmap. Allow the hardware to pace the frames;
-        // throttle while the JPEG writer is busy to leave processing headroom.
-        val period = if (style == 0) FRAME_MS else if (filmSaving) 85L else 40L
-        handler.postDelayed(rearm, (period - (SystemClock.uptimeMillis() - now)).coerceAtLeast(8L))
+        if (style != 0) previewMetrics.finished(SystemClock.uptimeMillis()-now)
+        if (style != 0) previewMetrics.take(SystemClock.uptimeMillis())?.let { sample ->
+            Log.i("GcFilm", "preview $sample saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso")
+        }
+        // Rearm only after the callback buffer is no longer being read.
+        // Reduce the idle LUT gap without allowing a busy loop or racing UI reuse.
+        val finished = SystemClock.uptimeMillis()
+        val delay = FilmPreviewPacing.delay(lut,filmSaving,finished-now,style==0,FRAME_MS)
+        if (style != 0) previewMetrics.scheduled(finished,delay)
+        handler.postDelayed(rearm,delay)
     }
 
     /** Histogram of the Y plane, sampled every 8th pixel, plus a centre-weighted mean. */
@@ -1117,6 +1133,7 @@ class CameraController(private val listener: Listener) {
     private fun stopLive() {
         resetPreviewMetrics()
         previewQuality.reset()
+        previewLiveTv=null; previewLiveIso=null
         handler.removeCallbacks(poll)
         handler.removeCallbacks(rearm)
         handler.removeCallbacks(zoomStep)

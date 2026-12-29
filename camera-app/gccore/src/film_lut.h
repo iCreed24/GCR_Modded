@@ -1,5 +1,6 @@
 #pragma once
 #include "gccore/film.h"
+#include "film_lut_catalog.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -10,8 +11,6 @@
 namespace gccore::detail {
 constexpr int LUT_EDGE=13;
 constexpr int LUT_VALUES=LUT_EDGE*LUT_EDGE*LUT_EDGE*3;
-constexpr int LUT_FIRST=5, LUT_LAST=10;
-constexpr bool monoBase(int base) { return base==1 || base==2 || base==9 || base==10; }
 const uint8_t* filmLutData(int base);
 constexpr int LUT_NODES=LUT_EDGE*LUT_EDGE*LUT_EDGE;
 // 16-bit lanes contain unsigned 8-bit knots. Four weighted vertices with

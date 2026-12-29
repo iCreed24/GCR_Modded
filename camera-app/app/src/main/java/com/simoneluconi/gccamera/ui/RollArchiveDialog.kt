@@ -34,7 +34,7 @@ internal object RollArchiveDialog {
             orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(4),dp(6),dp(4))
         }
         val scroll=ScrollView(activity).apply {addView(list);isFillViewport=false}
-        val dialog=AlertDialog.Builder(activity,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(activity)
             .setTitle("Film lab / archive").setView(scroll)
             .setNegativeButton("Back"){_,_->onBack()}
             .apply {

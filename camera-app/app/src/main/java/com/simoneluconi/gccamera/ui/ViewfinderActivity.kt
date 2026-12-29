@@ -813,7 +813,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
     private fun confirmResolveBlocked() {
         if(!rollAvailable())return
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle("Resolve blocked exposure?")
             .setMessage("Try normal recovery first. If the final file is invalid, keep its bytes in a quarantined .failed file on the original storage and release the exposure only if no complete copy survives. No existing committed photograph is deleted.")
             .setPositiveButton("Resolve") {_,_->main.post{if(rollAvailable())recoverRoll(true)}}
@@ -839,12 +839,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         dialog.setOnDismissListener {if(libraryDialog===dialog)libraryDialog=null}
         dialog.setOnKeyListener {_,key,_-> key in listOf(KeyEvent.KEYCODE_CAMERA,KeyEvent.KEYCODE_FOCUS,KeyEvent.KEYCODE_ZOOM_IN,KeyEvent.KEYCODE_ZOOM_OUT)}
         dialog.show()
+        CameraMenu.style(dialog)
         FilmLibraryDialog.position(dialog,this)
     }
     private fun showRollLab() {
         if(writer.labBusy()) {
             if(labProgress.isNotEmpty() && libraryDialog==null && resumed) {
-                val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+                val dialog=CameraMenu(this)
                     .setTitle(labProgress).setMessage("Development runs one frame at a time.")
                     .setPositiveButton("Pause after frame") {_,_->labPause.set(true)}
                     .setNegativeButton("Continue",null).create()
@@ -877,7 +878,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         choices.add("Check storage" to {showRollDiagnostics(null)})
         if(roll!=null)choices.add("Check loaded roll" to {showRollDiagnostics(roll.id)})
         if(roll==null) choices.add("Back to film shelf" to {showFilmLibrary()})
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"+if(it.dateImprint)" · DATE" else ""} ?: "Film lab")
             .setItems(choices.map {it.first}.toTypedArray()) {d,which->d.dismiss();main.post {if(rollAvailable())choices[which].second()}}
             .setNegativeButton(android.R.string.cancel,null).create()
@@ -887,12 +888,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(!rollAvailable() || activeRoll!=null) return
         val selected=shot.filmLook
         val label=if(shot.film==FilmSimulation.CUSTOM)shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film)
-        val box=android.widget.LinearLayout(this).apply {orientation=android.widget.LinearLayout.VERTICAL;setPadding(16,8,16,8)}
-        val name=android.widget.EditText(this).apply {setSingleLine(true);setText(label.take(40));filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
-        val manual=android.widget.CheckBox(this).apply {text="Require manual film advance"}
-        val date=android.widget.CheckBox(this).apply {text="Date imprint on developed photos (YY.MM.DD)"}
+        val formContext=android.view.ContextThemeWrapper(this,R.style.Theme_GcCamera_FilmDialog)
+        val pad=(12*resources.displayMetrics.density).toInt()
+        val box=android.widget.LinearLayout(formContext).apply {orientation=android.widget.LinearLayout.VERTICAL;setPadding(pad,pad,pad,pad)}
+        val name=android.widget.EditText(formContext).apply {setSingleLine(true);setText(label.take(40));setBackgroundResource(R.drawable.camera_input_frame);filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
+        val manual=android.widget.CheckBox(formContext).apply {text="Require manual film advance"}
+        val date=android.widget.CheckBox(formContext).apply {text="Date imprint on developed photos (YY.MM.DD)"}
         box.addView(name); box.addView(manual); box.addView(date)
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle("Load 36 · $label").setView(box)
             .setMessage("Film locked; negatives kept on selected storage. No review until development. App removal may delete negatives.")
             .setPositiveButton("Load",null).setNegativeButton(android.R.string.cancel,null).create()
@@ -933,7 +936,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(r.count>0)choices.add("Back up roll ZIP" to {exportRoll(id,false)})
         choices.add("Check roll files" to {showRollDiagnostics(id)})
         choices.add("Back to archive" to {showRollArchive()})
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle("${r.name} · ${r.loadedFilm}")
             .setItems(choices.map{it.first}.toTypedArray()) {d,i->d.dismiss();main.post{if(rollAvailable())choices[i].second()}}
             .setNegativeButton(android.R.string.cancel,null).create()
@@ -955,7 +958,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 setImageBitmap(bitmap);adjustViewBounds=true
                 maxHeight=(resources.displayMetrics.heightPixels*.62f).toInt()
             }
-            val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+            val dialog=CameraMenu(this)
                 .setTitle("Contact sheet").setView(image)
                 .setPositiveButton("Export JPEG") {_,_->main.post{exportRoll(id,true)}}
                 .setNegativeButton("Back") {_,_->main.post{showRoll(id)}}.create()
@@ -989,7 +992,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         writer.runLab({report=if(id!=null)lab.inspectRoll(id) else lab.inspectStorage(checkNotNull(volume))}) {ok->
             if(!ok)rollToast("Storage check stopped; check the original card")
             else if(rollAvailable()) {
-                val d=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+                val d=CameraMenu(this)
                     .setTitle(if(id==null)"Storage check" else "Roll file check")
                     .setMessage(report)
                     .setPositiveButton("Close",null).create()
@@ -1001,7 +1004,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(!rollAvailable())return
         val t=storage.current(prefs.saveToInternal)
         if(t==null) {rollToast("Select available storage first");return}
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle("Restore a finished roll")
             .setMessage("Choose a roll ZIP. Photos will be restored to the selected storage; new developed JPEGs go to DCIM/GC2_Restored. Existing rolls are never replaced. Allow extra free space for the temporary ZIP.")
             .setPositiveButton("Choose ZIP") {_,_->main.post {
@@ -1019,7 +1022,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val frames=runCatching {rollStore.frames(id)}.getOrElse{return}
         val count=frames.count{!it.discarded}
         val bytes=frames.filterNot{it.discarded}.sumOf{it.bytes}
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle("Delete $count negatives?")
             .setMessage("Reclaim approximately ${bytes/1048576} MiB. Developed JPEGs and roll history are preserved. Originals cannot be recovered.")
             .setPositiveButton("Delete negatives") {_,_->writer.runLab({lab.discardNegatives(id)}) {ok->
@@ -1095,6 +1098,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         setShot(shot.copy(film=FilmSimulation.CUSTOM,recipe=initial,recipeId=entry?.id,recipeName=name),persist=false)
         dialog.show()
+        CameraMenu.style(dialog)
         RecipeEditor.position(dialog, this)
     }
 
@@ -1102,13 +1106,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         libraryActionDialog=dialog
         dialog.setOnDismissListener { if(libraryActionDialog===dialog) libraryActionDialog=null }
         dialog.show()
+        CameraMenu.style(dialog)
     }
 
     private fun showRecipeActions(entry: NamedFilmRecipe) {
         val options=intArrayOf(R.string.library_edit,R.string.library_rename,R.string.library_duplicate,
             if(entry.favorite) R.string.library_unfavorite else R.string.library_favorite,
             R.string.library_export,R.string.library_share,R.string.library_delete)
-        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        val dialog=CameraMenu(this)
             .setTitle(entry.name).setItems(options.map { getString(it) }.toTypedArray()) { _, which ->
                 when(which) {
                     0 -> showRecipeEditor(entry)
@@ -1133,9 +1138,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val context=android.view.ContextThemeWrapper(this,R.style.Theme_GcCamera_FilmDialog)
         val input=android.widget.EditText(context).apply {
             setSingleLine(true); filters=arrayOf(android.text.InputFilter.LengthFilter(RecipeLibrary.MAX_NAME))
-            setText(entry.name); selectAll()
+            setText(entry.name);setBackgroundResource(R.drawable.camera_input_frame); selectAll()
         }
-        val dialog=android.app.AlertDialog.Builder(context).setTitle(R.string.library_rename).setView(input)
+        val dialog=CameraMenu(context).setTitle(R.string.library_rename).setView(input)
             .setPositiveButton(android.R.string.ok,null).setNegativeButton(android.R.string.cancel,null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1154,7 +1159,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun confirmDeleteRecipe(entry: NamedFilmRecipe) {
-        trackLibraryAction(android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+        trackLibraryAction(CameraMenu(this)
             .setTitle(R.string.library_delete).setMessage(getString(R.string.library_delete_confirm,entry.name))
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.library_delete) { _, _ ->
                 if(saveLibrary(recipes.remove(entry.id)) && shot.recipeId==entry.id) {

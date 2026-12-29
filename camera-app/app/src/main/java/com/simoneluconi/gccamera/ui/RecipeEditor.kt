@@ -35,25 +35,26 @@ internal object RecipeEditor {
             setPadding((12*dp).toInt(), 0, (12*dp).toInt(), (8*dp).toInt())
         }
         fun text(id: Int) = TextView(themed).apply {
-            setText(id); textSize=12f; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            setText(id); textSize=12f; typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); setTextColor(themed.getColor(R.color.slr_ink))
             setPadding(0,(6*dp).toInt(),0,0); body.addView(this)
         }
         text(R.string.library_name)
         val name = EditText(themed).apply {
             setSingleLine(true); filters=arrayOf(InputFilter.LengthFilter(40))
-            imeOptions=EditorInfo.IME_ACTION_DONE; setText(initialName); textSize=17f
+            imeOptions=EditorInfo.IME_ACTION_DONE; setText(initialName); textSize=15f
+            setBackgroundResource(R.drawable.camera_input_frame)
         }
         body.addView(name)
         text(R.string.recipe_base)
         val base = Spinner(themed).apply {
-            adapter = ArrayAdapter(themed, android.R.layout.simple_spinner_dropdown_item, baseLabels)
+            adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,baseLabels).apply {setDropDownViewResource(R.layout.camera_menu_choice)}
             setSelection(initial.base)
         }
         body.addView(base)
         val selectedKelvinIndex = kelvins.indexOf(initial.kelvin).coerceAtLeast(0)
         val wb = Spinner(themed).apply {
-            adapter = ArrayAdapter(themed, android.R.layout.simple_spinner_dropdown_item,
-                kelvins.map { if (it == 0) activity.getString(R.string.recipe_wb_follow) else activity.getString(R.string.wb_fixed_kelvin, it) })
+            adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,
+                kelvins.map { if (it == 0) activity.getString(R.string.recipe_wb_follow) else activity.getString(R.string.wb_fixed_kelvin, it) }).apply {setDropDownViewResource(R.layout.camera_menu_choice)}
             setSelection(selectedKelvinIndex)
         }
         if (kelvins.size > 1) {
@@ -94,6 +95,10 @@ internal object RecipeEditor {
             captions += text(labels[i])
             val slider = SeekBar(themed).apply {
                 max = when { i < 6 -> 8; i == 7 -> 1; else -> 4 }
+                thumb=themed.getDrawable(R.drawable.camera_scale_thumb)
+                tickMark=themed.getDrawable(R.drawable.camera_scale_tick)
+                thumbTintList=null
+                tickMarkTintList=null
                 progress = values[i+1] + if (i >= 6) 0 else 4
                 contentDescription = activity.getString(labels[i])
             }
@@ -121,7 +126,7 @@ internal object RecipeEditor {
         // Initialize captions without relying on spinner layout.
         publish()
         val scroll = ScrollView(themed).apply { addView(body) }
-        val dialog = AlertDialog.Builder(themed)
+        val dialog = CameraMenu(themed)
             .setTitle(R.string.film_custom)
             .setView(scroll)
             .setPositiveButton(R.string.library_save, null)

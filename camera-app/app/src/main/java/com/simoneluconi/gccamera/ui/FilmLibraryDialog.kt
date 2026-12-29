@@ -27,7 +27,6 @@ import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.PopupMenu
 import android.widget.EditText
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.FilmSimulation
@@ -61,7 +60,7 @@ internal object FilmLibraryDialog {
                browser: StockBrowserState, onBrowser:(StockBrowserState)->Unit, onInfo:(FilmStock)->Unit, onRolls:()->Unit): Dialog {
         fun dp(n: Int) = (n*activity.resources.displayMetrics.density).toInt()
         fun string(id: Int) = activity.getString(id)
-        fun shape(color: Int, border: Int = edge, radius: Int = 3) = GradientDrawable().apply {
+        fun shape(color: Int, border: Int = edge, radius: Int = 1) = GradientDrawable().apply {
             setColor(color); cornerRadius=dp(radius).toFloat(); setStroke(dp(1).coerceAtLeast(1),border)
         }
         fun txt(s: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(activity).apply {
@@ -74,7 +73,7 @@ internal object FilmLibraryDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val root=LinearLayout(activity).apply {
             orientation=LinearLayout.VERTICAL; setPadding(dp(8),dp(4),dp(8),dp(4))
-            background=shape(dark,edge,2)
+            background=shape(dark,edge,1)
         }
         fun action(s: String, click: () -> Unit) = txt(s,12f,ink,true).apply {
             gravity=Gravity.CENTER; minHeight=dp(40); setPadding(dp(8),0,dp(8),0)
@@ -276,24 +275,20 @@ internal object FilmLibraryDialog {
         header.addView(action("Rolls") { dialog.dismiss(); onRolls() },LinearLayout.LayoutParams(0,dp(40),1f).apply {marginStart=dp(3)})
         category.setOnClickListener {
             val kinds=listOf<StockKind?>(null)+StockKind.entries
-            PopupMenu(activity,category).apply {
-                kinds.forEachIndexed { i,k -> menu.add(0,i,i,kindLabel(k)) }
-                menu.add(0,kinds.size,kinds.size,string(R.string.stock_favorites))
-                menu.add(0,kinds.size+1,kinds.size+1,string(R.string.stock_recent))
-                menu.add(0,kinds.size+2,kinds.size+2,string(R.string.stock_originals))
-                setOnMenuItemClickListener { item ->
-                    originalsOnly=item.itemId==kinds.size+2
-                    when(item.itemId) {
-                        kinds.size -> filter=StockFilter.FAVORITES
-                        kinds.size+1 -> filter=StockFilter.RECENT
-                        kinds.size+2 -> { filter=StockFilter.ALL; kind=null }
-                        else -> { filter=StockFilter.ALL; kind=kinds[item.itemId] }
-                    }
-                    renderShelf(); true
+            val labels=kinds.map(::kindLabel)+listOf(string(R.string.stock_favorites),
+                string(R.string.stock_recent),string(R.string.stock_originals))
+            CameraMenu(activity).setTitle(R.string.stock_tab).setItems(labels.toTypedArray()) { _, index ->
+                originalsOnly=index==kinds.size+2
+                when(index) {
+                    kinds.size -> filter=StockFilter.FAVORITES
+                    kinds.size+1 -> filter=StockFilter.RECENT
+                    kinds.size+2 -> {filter=StockFilter.ALL;kind=null}
+                    else -> {filter=StockFilter.ALL;kind=kinds[index]}
                 }
-                show()
-            }
+                renderShelf()
+            }.setNegativeButton(android.R.string.cancel,null).show().also { position(it,activity) }
         }
+
         val searchRender=Runnable { if(dialog.isShowing) renderShelf() }
         search.addTextChangedListener(object:TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}

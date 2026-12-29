@@ -3,7 +3,7 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <PreferenceScreen app:key="tab_storage">
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="sd"
             app:entries="@array/storage_entries"
             app:entryValues="@array/storage_values"
@@ -11,25 +11,25 @@
             app:key="storage_location"
             app:title="@string/pref_storage_location"
             app:useSimpleSummaryProvider="true" />
-        <Preference
+        <Preference app:layout="@layout/camera_preference"
             app:iconSpaceReserved="false"
             app:key="storage_info"
             app:selectable="false"
             app:title="@string/pref_storage_info" />
-        <Preference
+        <Preference app:layout="@layout/camera_preference"
             app:iconSpaceReserved="false"
             app:key="format_sd"
             app:summary="@string/pref_format_sd_summary"
             app:title="@string/pref_format_sd" />
-        <PreferenceCategory
+        <PreferenceCategory app:layout="@layout/camera_preference_category"
             app:iconSpaceReserved="false"
             app:title="@string/pref_cat_files">
-            <EditTextPreference
+            <EditTextPreference app:layout="@layout/camera_preference"
                 app:iconSpaceReserved="false"
                 app:key="folder_name"
                 app:title="@string/pref_folder_name"
                 app:useSimpleSummaryProvider="true" />
-            <Preference
+            <Preference app:layout="@layout/camera_preference"
                 app:iconSpaceReserved="false"
                 app:key="file_counter_reset"
                 app:title="@string/pref_file_counter_reset" />
@@ -37,7 +37,7 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_image">
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="95"
             app:entries="@array/quality_entries"
             app:entryValues="@array/quality_values"
@@ -45,30 +45,30 @@
             app:key="jpeg_quality"
             app:title="@string/pref_jpeg_quality"
             app:useSimpleSummaryProvider="true" />
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="af_lamp"
             app:summary="@string/pref_af_lamp_summary"
             app:title="@string/pref_af_lamp" />
-        <PreferenceCategory
+        <PreferenceCategory app:layout="@layout/camera_preference_category"
             app:iconSpaceReserved="false"
             app:title="@string/pref_cat_raw">
-            <SwitchPreferenceCompat
+            <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
                 app:defaultValue="false"
                 app:iconSpaceReserved="false"
                 app:key="raw"
                 app:summary="@string/pref_raw_summary"
                 app:title="@string/pref_raw" />
         </PreferenceCategory>
-        <PreferenceCategory
+        <PreferenceCategory app:layout="@layout/camera_preference_category"
             app:iconSpaceReserved="false"
             app:title="@string/pref_cat_copyright">
-            <EditTextPreference
+            <EditTextPreference app:layout="@layout/camera_preference"
                 app:iconSpaceReserved="false"
                 app:key="artist"
                 app:title="@string/pref_artist" />
-            <EditTextPreference
+            <EditTextPreference app:layout="@layout/camera_preference"
                 app:iconSpaceReserved="false"
                 app:key="copyright"
                 app:title="@string/pref_copyright" />
@@ -76,7 +76,7 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_display">
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="classic"
             app:entries="@array/hud_style_entries"
             app:entryValues="@array/hud_style_values"
@@ -84,14 +84,14 @@
             app:key="hud_style"
             app:title="@string/pref_hud_style"
             app:useSimpleSummaryProvider="true" />
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="film_double_buffer"
             app:title="@string/pref_film_double_buffer"
             app:summary="@string/pref_film_double_buffer_summary" />
-        <PreferenceCategory app:iconSpaceReserved="false" app:title="@string/pref_roll_category">
-            <ListPreference
+        <PreferenceCategory app:layout="@layout/camera_preference_category" app:iconSpaceReserved="false" app:title="@string/pref_roll_category">
+            <ListPreference app:layout="@layout/camera_preference"
                 app:defaultValue="0"
                 app:entries="@array/roll_length_entries"
                 app:entryValues="@array/roll_length_values"
@@ -99,14 +99,14 @@
                 app:key="roll_length"
                 app:title="@string/pref_roll_length"
                 app:useSimpleSummaryProvider="true" />
-            <Preference
+            <Preference app:layout="@layout/camera_preference"
                 app:iconSpaceReserved="false"
                 app:key="roll_reset"
                 app:title="@string/pref_roll_reset"
                 app:summary="@string/pref_roll_reset_summary" />
         </PreferenceCategory>
-        <PreferenceCategory app:iconSpaceReserved="false" app:title="@string/pref_controls">
-            <ListPreference
+        <PreferenceCategory app:layout="@layout/camera_preference_category" app:iconSpaceReserved="false" app:title="@string/pref_controls">
+            <ListPreference app:layout="@layout/camera_preference"
                 app:defaultValue="18"
                 app:entries="@array/dial_detent_entries"
                 app:entryValues="@array/dial_detent_values"
@@ -114,12 +114,12 @@
                 app:key="dial_detent"
                 app:title="@string/pref_dial_sensitivity"
                 app:useSimpleSummaryProvider="true" />
-            <SwitchPreferenceCompat
+            <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
                 app:defaultValue="true"
                 app:iconSpaceReserved="false"
                 app:key="dial_haptics"
                 app:title="@string/pref_dial_haptics" />
-            <MultiSelectListPreference
+            <MultiSelectListPreference app:layout="@layout/camera_preference"
                 app:defaultValue="@array/fn_values"
                 app:entries="@array/fn_entries"
                 app:entryValues="@array/fn_values"
@@ -128,7 +128,7 @@
                 app:title="@string/pref_fn_rows"
                 app:summary="@string/pref_fn_rows_summary" />
         </PreferenceCategory>
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="dark"
             app:entries="@array/theme_entries"
             app:entryValues="@array/theme_values"
@@ -136,7 +136,7 @@
             app:key="theme"
             app:title="@string/pref_theme"
             app:useSimpleSummaryProvider="true" />
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="thirds"
             app:entries="@array/grid_entries"
             app:entryValues="@array/grid_values"
@@ -144,18 +144,18 @@
             app:key="grid"
             app:title="@string/pref_grid"
             app:useSimpleSummaryProvider="true" />
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="level"
             app:title="@string/pref_level" />
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="false"
             app:iconSpaceReserved="false"
             app:key="histogram_overlay"
             app:summary="@string/pref_histogram_summary"
             app:title="@string/pref_histogram" />
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="2"
             app:entries="@array/review_entries"
             app:entryValues="@array/review_values"
@@ -163,7 +163,7 @@
             app:key="review"
             app:title="@string/pref_review"
             app:useSimpleSummaryProvider="true" />
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="2"
             app:entries="@array/auto_off_entries"
             app:entryValues="@array/auto_off_values"
@@ -174,12 +174,12 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_sound">
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="shutter_sound"
             app:title="@string/pref_shutter_sound" />
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="false"
             app:iconSpaceReserved="false"
             app:key="af_beep"
@@ -187,13 +187,13 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_location">
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="false"
             app:iconSpaceReserved="false"
             app:key="geotag"
             app:summary="@string/pref_geotag_summary"
             app:title="@string/pref_geotag" />
-        <ListPreference
+        <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="5"
             app:dependency="geotag"
             app:entries="@array/geotag_age_entries"
@@ -205,22 +205,22 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_system">
-        <SwitchPreferenceCompat
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="remote_shutter"
             app:summary="@string/pref_remote_shutter_summary"
             app:title="@string/pref_remote_shutter" />
-        <Preference
+        <Preference app:layout="@layout/camera_preference"
             app:iconSpaceReserved="false"
             app:key="android_settings"
             app:summary="@string/pref_android_settings_summary"
             app:title="@string/pref_android_settings" />
-        <Preference
+        <Preference app:layout="@layout/camera_preference"
             app:iconSpaceReserved="false"
             app:key="reset"
             app:title="@string/pref_reset" />
-        <Preference
+        <Preference app:layout="@layout/camera_preference"
             app:iconSpaceReserved="false"
             app:key="about"
             app:selectable="false"

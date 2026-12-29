@@ -16,16 +16,19 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SwitchPreferenceCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.tabs.TabLayout
+import com.simoneluconi.gccamera.ui.CameraMenu
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.Gravity
+import android.graphics.Typeface
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.storage.StorageTarget
 import java.io.File
 
 /**
- * Everything that is not a shooting control lives here, off the viewfinder, grouped in tabs
- * along the top like a camera's own menu. Each tab is one nested screen of preferences.xml.
+ * Everything that is not a shooting control lives here, off the viewfinder, grouped in categories
+ * along the thumb side like a camera's own menu. Each tab is one nested screen of preferences.xml.
  */
 class SettingsActivity : AppCompatActivity() {
 
@@ -35,20 +38,33 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         findViewById<View>(R.id.back).setOnClickListener { finish() }
-        tab = savedInstanceState?.getInt(STATE_TAB) ?: 0
-        val tabs = findViewById<TabLayout>(R.id.tabs)
-        for ((_, title, icon) in TABS) tabs.addTab(tabs.newTab().setText(title).setIcon(icon), false)
-        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(t: TabLayout.Tab) {
-                tab = t.position
-                show(tab)
+        tab = (savedInstanceState?.getInt(STATE_TAB) ?: 0).coerceIn(TABS.indices)
+        val tabs = findViewById<LinearLayout>(R.id.tabs)
+        val heading=findViewById<TextView>(R.id.settings_heading)
+        fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+        fun select(index:Int) {
+            tab=index
+            heading.setText(TABS[tab].second)
+            for(i in 0 until tabs.childCount) {
+                val v=tabs.getChildAt(i) as TextView
+                v.isSelected=i==tab
+                v.setTextColor(getColor(if(i==tab)R.color.slr_amber else R.color.slr_ink))
             }
-
-            override fun onTabUnselected(t: TabLayout.Tab) = Unit
-            override fun onTabReselected(t: TabLayout.Tab) = Unit
-        })
-        tabs.getTabAt(tab)?.select()
-        if (savedInstanceState == null) show(tab)
+        }
+        TABS.forEachIndexed { index, (_, title) ->
+            val item=TextView(this).apply {
+                setText(title);textSize=13f
+                gravity=Gravity.CENTER_VERTICAL
+                typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+                setPadding(dp(12),0,dp(8),0)
+                setBackgroundResource(R.drawable.camera_nav_button)
+                isFocusable=true
+                setOnClickListener { if(tab!=index) {select(index);show(index)} }
+            }
+            tabs.addView(item,LinearLayout.LayoutParams(-1,dp(43)).apply {bottomMargin=dp(4)})
+        }
+        select(tab)
+        if(supportFragmentManager.findFragmentById(R.id.content)==null)show(tab)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -66,14 +82,14 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         private const val STATE_TAB = "tab"
 
-        /** Nested screen key in preferences.xml, the tab's title and its icon. */
+        /** Nested screen key in preferences.xml, the category title. */
         private val TABS = listOf(
-            Triple("tab_storage", R.string.tab_storage, R.drawable.ic_tab_storage),
-            Triple("tab_image", R.string.tab_image, R.drawable.ic_tab_image),
-            Triple("tab_display", R.string.tab_display, R.drawable.ic_tab_display),
-            Triple("tab_sound", R.string.tab_sound, R.drawable.ic_tab_sound),
-            Triple("tab_location", R.string.tab_location, R.drawable.ic_tab_location),
-            Triple("tab_system", R.string.tab_system, R.drawable.ic_tab_system),
+            Pair("tab_storage", R.string.tab_storage),
+            Pair("tab_image", R.string.tab_image),
+            Pair("tab_display", R.string.tab_display),
+            Pair("tab_sound", R.string.tab_sound),
+            Pair("tab_location", R.string.tab_location),
+            Pair("tab_system", R.string.tab_system),
         )
     }
 
@@ -97,7 +113,7 @@ class SettingsActivity : AppCompatActivity() {
 
             findPreference<ListPreference>(Prefs.STORAGE_LOCATION)?.setOnPreferenceChangeListener { pref, value ->
                 if (value != "internal") return@setOnPreferenceChangeListener true
-                MaterialAlertDialogBuilder(requireContext())
+                CameraMenu(requireContext())
                     .setTitle(R.string.storage_internal)
                     .setMessage(R.string.storage_internal_warning)
                     .setPositiveButton(R.string.storage_internal_confirm) { _, _ -> (pref as ListPreference).value = "internal" }
@@ -106,7 +122,7 @@ class SettingsActivity : AppCompatActivity() {
                 false
             }
             click("roll_reset") {
-                MaterialAlertDialogBuilder(requireContext())
+                CameraMenu(requireContext())
                     .setMessage(R.string.roll_reset_confirm)
                     .setPositiveButton(android.R.string.ok) { _,_ -> prefs.resetRoll() }
                     .setNegativeButton(android.R.string.cancel,null)
@@ -117,7 +133,7 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
             }
             click(Prefs.FILE_COUNTER_RESET) {
-                MaterialAlertDialogBuilder(requireContext())
+                CameraMenu(requireContext())
                     .setMessage(R.string.file_counter_reset_confirm)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         prefs.sp.edit().putInt(Prefs.FILE_COUNTER, 0).apply()
@@ -145,7 +161,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             click(Prefs.ANDROID_SETTINGS) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
             click(Prefs.RESET) {
-                MaterialAlertDialogBuilder(requireContext())
+                CameraMenu(requireContext())
                     .setMessage(R.string.reset_confirm)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         prefs.sp.edit().clear().apply()

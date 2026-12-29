@@ -14,7 +14,7 @@ import com.simoneluconi.gccamera.R
 
 /**
  * The Fn menu: shooting options grouped under section titles, each a row of choices with the
- * active one filled. Scrolls when it does not fit (e.g. turned sideways). Built only when
+ * active one outlined in amber. Scrolls when it does not fit (e.g. turned sideways). Built only when
  * opened, so it costs nothing while hidden.
  */
 class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context, attrs) {
@@ -33,15 +33,16 @@ class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     init {
-        val p = dp(16f).toInt()
+        val p = dp(10f).toInt()
         content.setPadding(p, dp(8f).toInt(), p, p)
         addView(content)
         isVerticalScrollBarEnabled = false
         background = GradientDrawable().apply {
-            setColor(color(R.color.surface))
-            cornerRadius = dp(18f)
+            setColor(color(R.color.slr_body))
+            setStroke(dp(1f).toInt().coerceAtLeast(1),color(R.color.slr_border))
+            cornerRadius = dp(1f)
         }
-        elevation = dp(6f)
+        elevation = dp(0f)
     }
 
     /** Drops the rows (the menu is rebuilt on every open). */
@@ -65,7 +66,7 @@ class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context
         textSize = 11f
         letterSpacing = 0.08f
         typeface = MEDIUM
-        setTextColor(color(R.color.accent))
+        setTextColor(color(R.color.slr_amber))
         setPadding(0, dp(if (first) 6f else 14f).toInt(), 0, dp(4f).toInt())
     }
 
@@ -78,7 +79,7 @@ class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context
         line.addView(TextView(context).apply {
             text = row.label
             textSize = 14f
-            setTextColor(color(R.color.on_surface))
+            setTextColor(color(R.color.slr_ink))
             width = dp(132f).toInt()
         })
         val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -105,7 +106,7 @@ class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context
                 }
             }
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { marginEnd = dp(8f).toInt() }
+                .apply { marginEnd = dp(3f).toInt() }
             chips.addView(chip, lp)
             views.add(chip)
         }
@@ -120,11 +121,12 @@ class QuickMenuView(context: Context, attrs: AttributeSet?) : ScrollView(context
 
     private fun style(v: TextView, on: Boolean) {
         v.background = GradientDrawable().apply {
-            setColor(color(if (on) R.color.accent else R.color.background))
-            if (!on) setStroke(dp(1f).toInt(), color(R.color.outline))
-            cornerRadius = dp(20f)
+            setColor(color(if (on) R.color.slr_recess else R.color.slr_control))
+            setStroke(dp(1f).toInt().coerceAtLeast(1), color(if(on) R.color.slr_amber else R.color.slr_border))
+            cornerRadius = dp(1f)
         }
-        v.setTextColor(color(if (on) R.color.on_accent else R.color.on_surface))
+        v.setTextColor(color(if (on) R.color.slr_amber else R.color.slr_ink))
         v.typeface = if (on) MEDIUM else Typeface.DEFAULT
+        v.isSelected=on
     }
 }

@@ -1602,6 +1602,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         exposureWheel.detentDegrees=prefs.dialDetent
         exposureWheel.tactile=prefs.dialHaptics
         refreshRollCounter()
+        controller.setPreviewDoubleBuffer(prefs.filmDoubleBuffer)
         controller.setFramesEnabled(framesWanted())
         controller.setShutterSound(prefs.shutterSound)
     }

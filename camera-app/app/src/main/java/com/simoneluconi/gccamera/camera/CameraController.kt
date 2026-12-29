@@ -94,8 +94,19 @@ class CameraController(private val listener: Listener) {
     private fun resetPreviewMetrics() = previewMetrics.reset()
 
     fun setFilmSaving(saving: Boolean) = handler.post {
-        if (filmSaving != saving) resetPreviewMetrics()
-        filmSaving = saving
+        if (filmSaving != saving) {
+            resetPreviewMetrics()
+            filmSaving = saving
+            reconcileFrameMode()
+        }
+    }
+
+    fun setPreviewDoubleBuffer(enabled: Boolean) = handler.post {
+        if (previewDoubleEnabled != enabled) {
+            previewDoubleEnabled = enabled
+            resetPreviewMetrics()
+            reconcileFrameMode()
+        }
     }
     // Explicit single-frame proof request only; no new work on normal preview frames.
     data class FilmProof(val width:Int,val height:Int,val reference:IntArray,val candidate:IntArray)
@@ -140,9 +151,13 @@ class CameraController(private val listener: Listener) {
         main.post { request.done(proof) }
     }
 
-    private var frameBuffer: ByteArray? = null
-    /** The frame buffer is in the JNI's queue (Camera1 keeps it there across stopPreview). */
-    private var frameArmed = false
+    private val previewBuffers = FilmPreviewBufferPool(PREVIEW_W * PREVIEW_H * 3 / 2)
+    private var previewCallbacksInstalled = false
+    private var previewDoubleEnabled = true
+    private var previewDoubleFailed = false
+    private var previewRecoveryUsed = false
+    private var previewQueueUncertain = false
+    private var loggedPreviewTarget = 0
     private var zoomDir = 0
     private var zoomFast = false
     // The continuous zoom: the move the lever wants, and what the HAL last got (sendZoom)
@@ -173,6 +188,10 @@ class CameraController(private val listener: Listener) {
         }
         val cam = openWithRetry() ?: return@post
         camera = cam
+        previewDoubleFailed = false
+        previewRecoveryUsed = false
+        previewQueueUncertain = false
+        loggedPreviewTarget = 0
         try {
             val p = cam.parameters
             val c = CameraCaps(p)
@@ -247,8 +266,7 @@ class CameraController(private val listener: Listener) {
         expectedFilm = null
         if (state != State.PAUSED) {
             try {
-                cam.setPreviewCallbackWithBuffer(null)
-                frameArmed = false
+                detachFrames(cam)
                 cam.stopPreview()
             } catch (_: RuntimeException) {
             }
@@ -346,6 +364,7 @@ class CameraController(private val listener: Listener) {
             if (old.recipe != s.recipe) resetPreviewMetrics()
             if (old.recipe.base != s.recipe.base) previewQuality.reset()
             appliedFilm = appliedFilm?.copy(recipe = s.recipe, recipeId = s.recipeId, recipeName = s.recipeName)
+            reconcileFrameMode()
             return@post
         }
         applySettings(cam)
@@ -361,11 +380,14 @@ class CameraController(private val listener: Listener) {
             val film = fill(p, settings, c)
             cam.parameters = p
             if (appliedFilm?.look != film.look) {
+                // Already-posted frames may still carry the prior ISP settings.
+                previewBuffers.discardOutstanding()
                 if (appliedFilm?.look?.profile != film.look.profile ||
                     appliedFilm?.look?.recipe?.base != film.look.recipe?.base) previewQuality.reset()
                 resetPreviewMetrics()
             }
             appliedFilm = film
+            reconcileFrameMode()
         } catch (e: RuntimeException) {
             Log.w(TAG, "setParameters rejected", e)
             val requested = settings.filmLook
@@ -412,11 +434,10 @@ class CameraController(private val listener: Listener) {
         val cam = camera ?: return@post
         if (!previewing()) return@post
         if (on) {
-            startFrames(cam)
+            if (previewCallbacksInstalled) reconcileFrameMode()
+            else runCatching { startFrames(cam) }.onFailure { Log.w(TAG,"preview callback registration failed",it) }
         } else {
-            cam.setPreviewCallbackWithBuffer(null)
-            frameArmed = false
-            handler.removeCallbacks(rearm)
+            if (previewCallbacksInstalled) detachFrames(cam)
             resetPreviewMetrics()
         }
     }
@@ -645,6 +666,10 @@ class CameraController(private val listener: Listener) {
         captureFilm = appliedFilm
         captureJpegQuality = settings.jpegQuality
         state = State.CAPTURING
+        handler.removeCallbacks(rearm)
+        handler.removeCallbacks(previewWatchdog)
+        previewBuffers.discardOutstanding()
+        resetPreviewMetrics()
         dropPendingRaw()
         frameIndex = 0
         // A bracket mode delivers several JPEGs per takePicture (the HAL sets the count)
@@ -667,6 +692,8 @@ class CameraController(private val listener: Listener) {
             // -EBUSY if the HAL is still busy with the previous shot
             Log.w(TAG, "takePicture failed", e)
             state = State.IDLE
+            // takePicture may reject before stopping preview; restore callbacks.
+            runCatching { startFrames(cam) }.onFailure { Log.w(TAG,"preview recovery after rejected shot",it) }
             main.post {
                 listener.onCaptureFailed()
                 listener.onCaptureEnd()
@@ -959,45 +986,152 @@ class CameraController(private val listener: Listener) {
         }
     }
 
-    private fun startFrames(cam: Camera) {
-        if (!framesEnabled) return
-        val buf = frameBuffer ?: ByteArray(PREVIEW_W * PREVIEW_H * 3 / 2).also { frameBuffer = it }
-        cam.setPreviewCallbackWithBuffer(frameCallback)
+    private fun previewTarget(): Int {
+        val look=appliedFilm?.look
+        val lut=look?.software==5 && FilmLutCatalog.isLut(look?.recipe?.base ?: -1)
+        return FilmPreviewBufferPolicy.target(previewDoubleEnabled,previewDoubleFailed,lut,filmSaving,settings.raw)
+    }
+
+    private fun logBufferMode() {
+        val target=previewTarget()
+        if (target!=loggedPreviewTarget) {
+            loggedPreviewTarget=target
+            Log.i("GcFilm","previewBufferMode=${if(target==2) "double" else "single"} target=$target fallback=$previewDoubleFailed saving=$filmSaving raw=${settings.raw}")
+        }
+    }
+
+    /** Explicit detach clears the JNI queue; discard identities to reject delayed Java events. */
+    private fun detachFrames(cam: Camera): Boolean {
         handler.removeCallbacks(rearm)
-        // Queued twice, the one array would be filled while analyse() reads it
-        if (!frameArmed) {
-            cam.addCallbackBuffer(buf)
-            frameArmed = true
-            if ((appliedFilm?.look?.software ?: 0) != 0) previewMetrics.bufferQueued(SystemClock.uptimeMillis())
+        handler.removeCallbacks(previewWatchdog)
+        previewCallbacksInstalled=false
+        try {
+            cam.setPreviewCallbackWithBuffer(null)
+        } catch (e: RuntimeException) {
+            // Do not submit any new identities if native queue ownership is uncertain.
+            previewQueueUncertain=true
+            Log.e(TAG,"preview callback detach failed; reopen the camera",e)
+            return false
         }
+        previewBuffers.retire()
+        loggedPreviewTarget=0
+        return true
     }
 
-    // One callback buffer. Hardware-only profiles retain the low-rate histogram callback;
-    // software preview uses a faster, bounded cadence and yields between frames.
-    private val rearm = Runnable {
-        val cam = camera ?: return@Runnable
-        if (framesEnabled && previewing() && !frameArmed) {
-            frameBuffer?.let {
-                cam.addCallbackBuffer(it)
-                frameArmed = true
-                if ((appliedFilm?.look?.software ?: 0) != 0) previewMetrics.bufferQueued(SystemClock.uptimeMillis())
+    private fun startFrames(cam: Camera) {
+        if (!framesEnabled) {
+            if (previewCallbacksInstalled) detachFrames(cam)
+            return
+        }
+        if (previewQueueUncertain) return
+        // Reinstall on preview start: Camera1 can disable delivery on capture even while
+        // the JNI retains the queued arrays. Never submit them a second time.
+        cam.setPreviewCallbackWithBuffer(frameCallback)
+        previewCallbacksInstalled=true
+        handler.removeCallbacks(rearm)
+        logBufferMode()
+        queueFrames(cam)
+    }
+
+    /** All calls to addCallbackBuffer run on the same thread that reads the callback data. */
+    private fun queueFrames(cam: Camera) {
+        if (cam!==camera || !previewCallbacksInstalled || !framesEnabled || !previewing()) return
+        val target=previewTarget()
+        try {
+            while (true) {
+                val buf=previewBuffers.nextFree(target) ?: break
+                cam.addCallbackBuffer(buf)
+                val now=SystemClock.uptimeMillis()
+                previewBuffers.queued(buf,now)
+                if ((appliedFilm?.look?.software ?: 0)!=0) previewMetrics.bufferQueued(now)
             }
+        } catch (e: RuntimeException) {
+            Log.w(TAG,"preview callback queue rejected",e)
+            recoverFrameQueue(cam,"queue-error")
+            return
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG,"preview buffer allocation failed",e)
+            recoverFrameQueue(cam,"allocation")
+            return
+        }
+        armPreviewWatchdog()
+    }
+
+    /** Mode reductions drain outstanding buffers; mode increases top up without duplicates. */
+    private fun reconcileFrameMode() {
+        val cam=camera ?: return
+        if (!framesEnabled || !previewing() || !previewCallbacksInstalled) return
+        logBufferMode()
+        if (previewTarget()==2) {
+            handler.removeCallbacks(rearm)
+            queueFrames(cam)
+        } else {
+            handler.removeCallbacks(previewWatchdog)
+            if (previewBuffers.outstanding==0 && !handler.hasCallbacks(rearm))
+                handler.postDelayed(rearm,8L)
         }
     }
 
-    private val frameCallback = Camera.PreviewCallback { data, _ ->
-        frameArmed = false
+    private val rearm = Runnable { camera?.let(::queueFrames) }
+
+    private fun armPreviewWatchdog() {
+        handler.removeCallbacks(previewWatchdog)
+        if (previewTarget()==2 && previewCallbacksInstalled && previewing() && framesEnabled)
+            handler.postDelayed(previewWatchdog,DOUBLE_PREVIEW_TIMEOUT_MS)
+    }
+
+    private val previewWatchdog = object: Runnable {
+        override fun run() {
+            val cam=camera ?: return
+            if (previewTarget()!=2 || !previewCallbacksInstalled || !framesEnabled || !previewing()) return
+            // Autofocus may legitimately hold the ISP. Do not reset its callback registration.
+            if (state==State.FOCUSING) {
+                handler.postDelayed(this,DOUBLE_PREVIEW_TIMEOUT_MS)
+                return
+            }
+            recoverFrameQueue(cam,"callback-timeout")
+        }
+    }
+
+    /** One recovery attempt per camera session. Never recursively retry a rejected single queue. */
+    private fun recoverFrameQueue(cam: Camera, reason: String) {
+        if (cam!==camera) return
+        val retry=!previewRecoveryUsed
+        previewRecoveryUsed=true
+        previewDoubleFailed=true
+        Log.w("GcFilm","previewBufferFallback reason=$reason retrySingle=$retry")
+        resetPreviewMetrics()
+        if (!detachFrames(cam)) return
+        if (retry && framesEnabled && previewing()) {
+            try { startFrames(cam) }
+            catch (e: RuntimeException) { Log.e(TAG,"single preview fallback registration failed",e) }
+        }
+    }
+
+    private val frameCallback = Camera.PreviewCallback { data, source ->
+        val cam=camera
+        if (cam==null || source!==cam || !previewCallbacksInstalled) return@PreviewCallback
+        val returned=if(data!=null) previewBuffers.returned(data) else null
+        if (data!=null && returned==null) {
+            // Delayed event from a detached registration, or a duplicate. Never requeue it.
+            previewMetrics.stale()
+            return@PreviewCallback
+        }
+        // A capture can have outstanding arrays, but never render or replenish during it.
+        if (!framesEnabled || !previewing()) return@PreviewCallback
         val look = appliedFilm?.look ?: FilmLook(FilmSimulation.STANDARD)
         val style = look.software
         val lut = style == 5 && FilmLutCatalog.isLut(look.recipe?.base ?: -1)
         val now = SystemClock.uptimeMillis()
-        if (style != 0) previewMetrics.callback(now)
+        if (style != 0) previewMetrics.callback(now,returned?.takeUnless { it.discard }?.queuedAt ?: -1L)
         if (data == null || data.size < PREVIEW_W * PREVIEW_H * 3 / 2) {
-            if (style != 0) {
-                previewMetrics.invalid()
-                previewMetrics.scheduled(now,FRAME_MS)
-            }
-            handler.postDelayed(rearm, FRAME_MS)
+            if (style != 0) previewMetrics.invalid()
+            recoverFrameQueue(cam,"invalid-buffer")
+            return@PreviewCallback
+        }
+        if (returned?.discard==true) {
+            previewMetrics.stale()
+            scheduleFrameReturn(cam,lut,style,now)
             return@PreviewCallback
         }
         if(proofRequest!=null) renderProof(data,look)
@@ -1042,14 +1176,28 @@ class CameraController(private val listener: Listener) {
         }
         if (style != 0) previewMetrics.finished(SystemClock.uptimeMillis()-now)
         if (style != 0) previewMetrics.take(SystemClock.uptimeMillis())?.let { sample ->
-            Log.i("GcFilm", "preview $sample saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso")
+            Log.i("GcFilm", "preview $sample saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso bufferMode=${if(previewTarget()==2) "double" else "single"} outstanding=${previewBuffers.outstanding} allocated=${previewBuffers.allocated}")
         }
-        // Rearm only after the callback buffer is no longer being read.
-        // Reduce the idle LUT gap without allowing a busy loop or racing UI reuse.
-        val finished = SystemClock.uptimeMillis()
-        val delay = FilmPreviewPacing.delay(lut,filmSaving,finished-now,style==0,FRAME_MS)
-        if (style != 0) previewMetrics.scheduled(finished,delay)
-        handler.postDelayed(rearm,delay)
+        scheduleFrameReturn(cam,lut,style,now)
+    }
+
+    private fun scheduleFrameReturn(cam: Camera,lut: Boolean,style: Int,callbackStart: Long) {
+        // Refill only after all histogram/proof/native reads are finished.
+        // An extra array can receive the next frame in JNI while this one was read.
+        val finished=SystemClock.uptimeMillis()
+        handler.removeCallbacks(rearm)
+        if (previewTarget()==2) {
+            if (style!=0) previewMetrics.scheduled(finished,0)
+            queueFrames(cam)
+        } else {
+            handler.removeCallbacks(previewWatchdog)
+            // Drain an extra outstanding array on save/legacy/fallback transition.
+            if (previewBuffers.outstanding==0) {
+                val delay=FilmPreviewPacing.delay(lut,filmSaving,finished-callbackStart,style==0,FRAME_MS)
+                if (style!=0) previewMetrics.scheduled(finished,delay)
+                handler.postDelayed(rearm,delay)
+            }
+        }
     }
 
     /** Histogram of the Y plane, sampled every 8th pixel, plus a centre-weighted mean. */
@@ -1136,6 +1284,7 @@ class CameraController(private val listener: Listener) {
         previewLiveTv=null; previewLiveIso=null
         handler.removeCallbacks(poll)
         handler.removeCallbacks(rearm)
+        handler.removeCallbacks(previewWatchdog)
         handler.removeCallbacks(zoomStep)
         handler.removeCallbacks(zoomPoll)
         stopZoomNow()
@@ -1160,13 +1309,15 @@ class CameraController(private val listener: Listener) {
             camera = null
             if (state != State.PAUSED) {
                 try {
-                    cam.setPreviewCallbackWithBuffer(null)
+                    detachFrames(cam)
                     cam.stopPreview()
                 } catch (_: RuntimeException) {
                 }
             }
             state = State.CLOSED
-            frameArmed = false
+            previewCallbacksInstalled=false
+            previewBuffers.retire()
+            loggedPreviewTarget=0
             cam.release()
             // The JNI drops its queued buffers with the camera; the pool starts over, and
             // buffers still out being written are not taken back (not in rawOwned any more)
@@ -1185,6 +1336,7 @@ class CameraController(private val listener: Listener) {
         const val HIST_BINS = 64
         private const val POLL_MS = 500L
         private const val FRAME_MS = 250L
+        private const val DOUBLE_PREVIEW_TIMEOUT_MS = 1500L
         private const val ZOOM_SLOW_MS = 220L
         private const val ZOOM_FAST_MS = 90L
         private const val ZOOM_POLL_MS = 100L

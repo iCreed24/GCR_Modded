@@ -84,6 +84,12 @@
             app:key="hud_style"
             app:title="@string/pref_hud_style"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:iconSpaceReserved="false"
+            app:key="film_double_buffer"
+            app:title="@string/pref_film_double_buffer"
+            app:summary="@string/pref_film_double_buffer_summary" />
         <PreferenceCategory app:iconSpaceReserved="false" app:title="@string/pref_roll_category">
             <ListPreference
                 app:defaultValue="0"

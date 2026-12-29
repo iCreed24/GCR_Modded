@@ -23,9 +23,20 @@ class FilmPreviewMetricsTest {
         assertTrue(output.contains("avgBufferWaitMs=32"))
         assertTrue(output.contains("avgRearmMs=6"))
         assertTrue(output.contains("avgHandlerLateMs=2"))
-        assertTrue(output.contains("uiSkipped=1 invalid=1"))
+        assertTrue(output.contains("uiSkipped=1 invalid=1 stale=0"))
         assertTrue(output.contains("avgUiQueueMs=2 avgUiWorkMs=3"))
         assertNull(m.take(2100))
+    }
+    @Test fun queuedTimestampBelongsToReturnedIdentity() {
+        val m=FilmPreviewMetrics()
+        m.bufferQueued(10)
+        m.bufferQueued(20)
+        m.callback(50,10)
+        m.callback(100,20)
+        m.stale()
+        val output=m.take(2050)!!
+        assertTrue(output.contains("avgBufferWaitMs=60"))
+        assertTrue(output.contains("stale=1"))
     }
     @Test fun staleSamplesDiscardedAcrossLookChange() {
         val m=FilmPreviewMetrics()

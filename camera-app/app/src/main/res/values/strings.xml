@@ -273,6 +273,8 @@
     <string name="stock_originals">GC Originals</string>
     <string name="quick_neutral">Neutral JPEG · no film grade</string>
     <string name="quick_neutral_short">Neutral</string>
+    <string name="pref_film_double_buffer">Faster film preview</string>
+    <string name="pref_film_double_buffer_summary">Use two camera buffers for LUT preview. Turn off if the viewfinder becomes unstable.</string>
     <string name="pref_hud_style">Viewfinder HUD</string>
     <string name="hud_classic">Classic SLR</string>
     <string name="hud_minimal">Minimal</string>

@@ -18,6 +18,7 @@ internal class FilmPreviewMetrics {
     private var frames = 0
     private var skipped = 0
     private var invalid = 0
+    private var stale = 0
     private var renderSum = 0L
     private var workSum = 0L
     private var workN = 0
@@ -45,7 +46,7 @@ internal class FilmPreviewMetrics {
         clear()
     }
     private fun clear() {
-        callbacks=0; frames=0; skipped=0; invalid=0; renderSum=0
+        callbacks=0; frames=0; skipped=0; invalid=0; stale=0; renderSum=0
         workSum=0; workN=0; pollSum=0; pollMax=0; pollN=0
         gapSum=0; gapN=0; waitSum=0; waitN=0
         rearmSum=0; lateSum=0; rearmN=0; analysisSum=0; analysisN=0
@@ -60,7 +61,7 @@ internal class FilmPreviewMetrics {
         }
         rearmAt=-1; dueAt=-1; queuedAt=now
     }
-    fun callback(now: Long) {
+    fun callback(now: Long, bufferQueuedAt: Long = queuedAt) {
         if (from < 0) from=now
         callbacks++
         if (previousCallback >= 0) {
@@ -68,8 +69,8 @@ internal class FilmPreviewMetrics {
             gapN++
         }
         previousCallback=now
-        if (queuedAt >= 0) {
-            waitSum += (now-queuedAt).coerceAtLeast(0L)
+        if (bufferQueuedAt >= 0) {
+            waitSum += (now-bufferQueuedAt).coerceAtLeast(0L)
             waitN++
         }
         queuedAt=-1
@@ -85,6 +86,7 @@ internal class FilmPreviewMetrics {
     }
     fun skipped() { skipped++ }
     fun invalid() { invalid++ }
+    fun stale() { stale++ }
     // Called on the main thread. The generation was captured before posting the UI work.
     fun uiDone(generation: Int, posted: Long, started: Long, ended: Long) {
         uiSample.set(UiSample(generation,(started-posted).coerceAtLeast(0L),(ended-started).coerceAtLeast(0L)))
@@ -98,7 +100,7 @@ internal class FilmPreviewMetrics {
             "avgBufferWaitMs=${avg(waitSum,waitN)} avgRearmMs=${avg(rearmSum,rearmN)} " +
             "avgHandlerLateMs=${avg(lateSum,rearmN)} avgAnalysisMs=${avg(analysisSum,analysisN)} " +
             "avgCallbackWorkMs=${avg(workSum,workN)} pollSamples=$pollN avgPollMs=${avg(pollSum,pollN)} maxPollMs=${if(pollN==0) -1 else pollMax} " +
-            "uiSkipped=$skipped invalid=$invalid uiSamples=$uiN avgUiQueueMs=${avg(uiQueueSum,uiN)} avgUiWorkMs=${avg(uiWorkSum,uiN)}"
+            "uiSkipped=$skipped invalid=$invalid stale=$stale uiSamples=$uiN avgUiQueueMs=${avg(uiQueueSum,uiN)} avgUiWorkMs=${avg(uiWorkSum,uiN)}"
         from=now
         clear()
         return result

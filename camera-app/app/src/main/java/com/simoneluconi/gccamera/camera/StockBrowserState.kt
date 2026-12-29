@@ -25,6 +25,12 @@ data class StockBrowserState(
             words.all { word -> stock.name.contains(word,ignoreCase=true) || stock.key.contains(word,ignoreCase=true) }
         }
     }
+    /** Favorite catalog entries, then unique recent entries (most recent first). */
+    fun quickLoad():List<FilmStock> {
+        val pinned=FilmStockCatalog.all.filter { it.id in favorites }
+        val history=recent.mapNotNull(FilmStockCatalog::find).filterNot { it.id in favorites }
+        return pinned+history
+    }
     companion object { const val MAX_RECENT=12 }
 }
 

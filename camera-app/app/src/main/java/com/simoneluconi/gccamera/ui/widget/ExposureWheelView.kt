@@ -23,6 +23,8 @@ import kotlin.math.sin
  * arrow steps it once. Never changes camera mode or enables an unavailable setting. */
 class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     var onStep: ((Int) -> Unit)? = null
+    var detentDegrees=18f
+    var tactile=true
     private var target = ""
     private var value = ""
     private var adjustable = false
@@ -129,9 +131,9 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
                 if(!valid) { pending=0f; return true }
                 if(moved) {
                     pending+=delta
-                    val steps=(pending/18f).toInt()
+                    val steps=(pending/detentDegrees).toInt()
                     if(steps!=0) {
-                        pending-=steps*18f
+                        pending-=steps*detentDegrees
                         step(steps)
                     }
                 }
@@ -151,9 +153,9 @@ class ExposureWheelView(context: Context, attrs: AttributeSet?) : View(context, 
     }
 
     private fun step(n: Int) {
-        angle=(angle+n*18f)%360f
+        angle=(angle+n*detentDegrees)%360f
         onStep?.invoke(n)
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if(tactile) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
     }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {

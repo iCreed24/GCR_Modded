@@ -81,7 +81,9 @@ internal object FilmLibraryDialog {
             background=RippleDrawable(ColorStateList.valueOf(0x33ffffff),shape(surface),null)
             setOnClickListener { click() }
         }
-        val looks=builtIns.map { Stock(it,label(it),detail=label(it)) }
+        val looks=builtIns.map { Stock(it,label(it),detail=if(it==FilmSimulation.STANDARD) string(R.string.quick_neutral) else string(R.string.stock_originals)) }
+        val originals=looks.filter { it.film!=FilmSimulation.STANDARD }
+        val standard=looks.filter { it.film==FilmSimulation.STANDARD }
         val personal=saved.map { Stock(FilmSimulation.CUSTOM,it.name,it,baseLabel(it.recipe.base)) }
         fun kindLabel(kind: StockKind?) = string(when(kind) {
             null -> R.string.stock_all
@@ -94,10 +96,11 @@ internal object FilmLibraryDialog {
         val catalog=FilmStockCatalog.all.map { Stock(FilmSimulation.CUSTOM,it.name,
             detail=activity.getString(R.string.stock_detail,it.speed,kindLabel(it.kind),it.recipe.grain),catalog=it) }
         var selected=(looks+personal+catalog).firstOrNull { it.film==selectedFilm && (it.id==null || it.id==selectedId) }
-        var tab=when { selected?.catalog!=null -> 1; selected?.isSaved==true -> 2; else -> 0 }
+        var tab=0
         var kind: StockKind? = selected?.catalog?.kind ?: StockKind.NEGATIVE
         var state=browser
         var filter=StockFilter.ALL
+        var originalsOnly=false
         var query=""
         var searching=false
         val category=action("") {}
@@ -167,14 +170,31 @@ internal object FilmLibraryDialog {
             buttons.clear()
             shelf.removeAllViews()
             val entries=when(tab) {
-                1 -> state.browse(kind,filter,query).mapNotNull { stock -> catalog.firstOrNull { it.id==stock.id } }
+                1 -> {
+                    val matches=state.browse(kind,filter,query).mapNotNull { stock -> catalog.firstOrNull { it.id==stock.id } }
+                    val originalMatches=originals.filter { stock ->
+                        query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.all { stock.name.contains(it,ignoreCase=true) }
+                    }
+                    when {
+                        originalsOnly -> originalMatches
+                        filter==StockFilter.ALL && kind==null && query.isNotBlank() -> matches+originalMatches
+                        else -> matches
+                    }
+                }
                 2 -> personal
-                else -> looks
+                else -> {
+                    val quick=state.quickLoad().mapNotNull { stock -> catalog.firstOrNull { it.id==stock.id } }
+                    val favorites=quick.filter { it.catalog?.id?.let(state.favorites::contains)==true }+
+                        personal.filter { it.recipe?.favorite==true }
+                    val recent=quick.filterNot { it in favorites }
+                    val loaded=selected?.takeUnless { it in standard || it in favorites || it in recent }
+                    standard+listOfNotNull(loaded)+favorites+recent
+                }
             }
             filterBar.visibility=if(tab==1) View.VISIBLE else View.GONE
             search.visibility=if(tab==1 && searching) View.VISIBLE else View.GONE
             val filterLabel=when(filter) { StockFilter.ALL -> kindLabel(kind); StockFilter.FAVORITES -> string(R.string.stock_favorites); StockFilter.RECENT -> string(R.string.stock_recent) }
-            category.text=activity.getString(R.string.stock_category,filterLabel,entries.size)
+            category.text=activity.getString(R.string.stock_category,if(originalsOnly) string(R.string.stock_originals) else filterLabel,entries.size)
             if(entries.isEmpty()) shelf.addView(txt(string(if(tab==1) R.string.stock_empty else R.string.library_empty),13f,ink).apply {
                 gravity=Gravity.CENTER
                 setPadding(dp(12),dp(15),dp(12),dp(15))
@@ -191,13 +211,14 @@ internal object FilmLibraryDialog {
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
                 val filmMark=txt("%02d  ·  %s".format(index+1,
-                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) "35mm" else if(stock.isSaved) string(R.string.library_recipes_short) else string(R.string.library_looks_short)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) "35mm" else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals)),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
                 filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {
                     maxLines=2; ellipsize=TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
-                if(stock.id!=null) frame.addView(txt(stock.detail,10f,muted).apply {
+                if(stock.id!=null || tab==0) frame.addView(txt(
+                    if(tab==0 && stock.catalog!=null && !state.favorites.contains(stock.catalog.id)) string(R.string.stock_recent) else stock.detail,10f,muted).apply {
                     maxLines=2; ellipsize=TextUtils.TruncateAt.END
                 },LinearLayout.LayoutParams(-1,-2))
                 card.addView(frame,LinearLayout.LayoutParams(0,-1,1f).apply {
@@ -224,21 +245,21 @@ internal object FilmLibraryDialog {
                     card.setOnLongClickListener { dialog.dismiss(); onCopyStock(item); true }
                 }
                 buttons.add(stock to card)
-                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.id!=null) 92 else 66)))
+                shelf.addView(card,LinearLayout.LayoutParams(-1,dp(if(stock.id!=null || tab==0) 92 else 66)))
             }
             refreshCards()
             scroll.post {
                 val card=buttons.firstOrNull { it.first==selected }?.second
-                scroll.scrollTo(0,if(card==null) 0 else card.top-(scroll.height-card.height)/2)
+                scroll.scrollTo(0,if(card==null || tab==0) 0 else card.top-(scroll.height-card.height)/2)
             }
         }
         favorite.setOnClickListener {
             selected?.catalog?.let {
                 state=state.toggled(it.id); onBrowser(state)
-                if(tab==1 && filter==StockFilter.FAVORITES) renderShelf() else refreshCards()
+                if(tab==0 || (tab==1 && filter==StockFilter.FAVORITES)) renderShelf() else refreshCards()
             }
         }
-        val tabs=listOf(action(string(R.string.library_looks_short)) {},
+        val tabs=listOf(action(string(R.string.quick_load_tab)) {},
             action(string(R.string.stock_tab)) {}, action(string(R.string.library_recipes_short)) {})
         fun refreshTabs() {
             tabs.forEachIndexed { i,button ->
@@ -258,10 +279,13 @@ internal object FilmLibraryDialog {
                 kinds.forEachIndexed { i,k -> menu.add(0,i,i,kindLabel(k)) }
                 menu.add(0,kinds.size,kinds.size,string(R.string.stock_favorites))
                 menu.add(0,kinds.size+1,kinds.size+1,string(R.string.stock_recent))
+                menu.add(0,kinds.size+2,kinds.size+2,string(R.string.stock_originals))
                 setOnMenuItemClickListener { item ->
+                    originalsOnly=item.itemId==kinds.size+2
                     when(item.itemId) {
                         kinds.size -> filter=StockFilter.FAVORITES
                         kinds.size+1 -> filter=StockFilter.RECENT
+                        kinds.size+2 -> { filter=StockFilter.ALL; kind=null }
                         else -> { filter=StockFilter.ALL; kind=kinds[item.itemId] }
                     }
                     renderShelf(); true
@@ -283,7 +307,7 @@ internal object FilmLibraryDialog {
         find.setOnClickListener {
             searching=!searching
             if(searching) {
-                filter=StockFilter.ALL; kind=null
+                filter=StockFilter.ALL; kind=null; originalsOnly=false
                 renderShelf(); search.requestFocus()
                 keyboard.showSoftInput(search,InputMethodManager.SHOW_IMPLICIT)
             } else {

@@ -268,6 +268,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         btnFlash.setOnClickListener { cycleFlash() }
         btnLast.setOnClickListener { openLastShot() }
         findViewById<View>(R.id.btn_fn).setOnClickListener { toggleQuickMenu() }
+        findViewById<View>(R.id.btn_fn).setOnLongClickListener { showFilmLibrary(); true }
         findViewById<View>(R.id.btn_settings).setOnClickListener {
             keepCameraWarm = true
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -1400,7 +1401,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         val aspects = ASPECTS.filter { c.pictureSizeFor(it) != null }
         if (aspects.size > 1) add("aspect", R.string.qm_aspect, aspects.map { it to it }, shot.aspect, R.string.qm_section_image)
-        quickMenu.setRows(rows)
+        val configured=prefs.fnRows
+        val enabled=rows.filter { it.key in configured }
+        if(enabled.isEmpty()) {
+            Toast.makeText(this,R.string.fn_empty,Toast.LENGTH_SHORT).show()
+            return
+        }
+        quickMenu.setRows(enabled)
         quickScrim.visibility = View.VISIBLE
         fitQuickMenu()
     }
@@ -1583,15 +1590,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun applyDisplayPrefs() {
-        overlay.grid = prefs.grid
-        overlay.levelEnabled = prefs.level
-        histogram.visibility = if (prefs.histogram) View.VISIBLE else View.GONE
+        val minimal=prefs.hudStyle=="minimal"
+        overlay.grid = if(minimal) "off" else prefs.grid
+        overlay.levelEnabled = !minimal && prefs.level
+        overlay.invalidate()
+        histogram.visibility = if (prefs.showHistogram) View.VISIBLE else View.GONE
+        status.minimal=minimal
+        status.invalidate()
+        exposureWheel.detentDegrees=prefs.dialDetent
+        exposureWheel.tactile=prefs.dialHaptics
+        refreshRollCounter()
         controller.setFramesEnabled(framesWanted())
         controller.setShutterSound(prefs.shutterSound)
     }
 
     /** Preview frames feed the histogram, and the M meter until the HAL reports live metering. */
-    private fun framesWanted() = shot.film.software != 0 || prefs.histogram || !hasLiveExposure()
+    private fun framesWanted() = shot.film.software != 0 || prefs.showHistogram || !hasLiveExposure()
 
     /**
      * The HAL publishes the live-* readouts only once the preview runs, so the caps (read at
@@ -1657,6 +1671,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         val layout = caps?.rawLayout.takeIf { raw != null }
         val jpegBytes = jpeg.size.toLong()
+        val rollGeneration=prefs.rollGeneration
+        val countOnRoll=prefs.rollLength>0
         // Both callbacks post to the main thread in order, so this is set before done reads it
         var jpegOk = false
         writer.saveShot(t, prefs.folderName, seq, frame.index, frame.count, jpeg, raw, layout, meta, jpegSaved = { uri ->
@@ -1665,6 +1681,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 if (uri == null) {
                     Toast.makeText(app, R.string.toast_save_failed, Toast.LENGTH_SHORT).show()
                 } else {
+                    if(countOnRoll) prefs.recordRollFrame(rollGeneration)
+                    if(resumed) refreshRollCounter()
                     // A bracket's button shows its first frame, the one the review showed
                     if (frame.index == 0) setLastShot(uri)
                     // JPEG sizes vary with the scene; the DNG is fixed and added in shotsLeft()
@@ -1682,6 +1700,16 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             }
         }
         refreshFilmSaving()
+    }
+
+    private fun refreshRollCounter() {
+        val capacity=prefs.rollLength
+        val count=prefs.rollCount
+        filmButton.rollLabel=when {
+            capacity==0 -> ""
+            count>=capacity -> getString(R.string.roll_end,count,capacity)
+            else -> getString(R.string.roll_progress,count,capacity)
+        }
     }
 
     /** RAW is set in Settings → Image; the status bar shows the format. */

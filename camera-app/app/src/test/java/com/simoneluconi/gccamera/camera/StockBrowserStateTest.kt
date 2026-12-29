@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StockBrowserStateTest {
+    @Test fun quickLoadHasFavoritesBeforeRecentAndNoDuplicates() {
+        val state=StockBrowserState().selected("stock:gold200").selected("stock:velvia50")
+            .selected("stock:portra400").toggled("stock:gold200")
+        val quick=state.quickLoad().map { it.id }
+        assertEquals(listOf("stock:gold200","stock:portra400","stock:velvia50"),quick)
+        assertEquals(quick.size,quick.distinct().size)
+    }
+
     @Test fun searchIsCaseInsensitiveAndMatchesMultipleWords() {
         val state=StockBrowserState()
         val matches=state.browse(null,StockFilter.ALL,"  KODAK  portra 400 ")

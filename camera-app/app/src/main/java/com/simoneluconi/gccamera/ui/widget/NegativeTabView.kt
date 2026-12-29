@@ -13,8 +13,15 @@ import com.simoneluconi.gccamera.R
 class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     var text = ""
         set(v) {
-            if(field!=v) { field=v; contentDescription=context.getString(R.string.film_roll_access,v); invalidate() }
+            if(field!=v) { field=v; describe(); invalidate() }
         }
+    var rollLabel=""
+        set(v) {
+            if(field!=v) { field=v; describe(); invalidate() }
+        }
+    private fun describe() {
+        contentDescription=context.getString(R.string.film_roll_access,text)+(if(rollLabel.isEmpty()) "" else " "+rollLabel)
+    }
     var contentRotation=0f
         set(v) { if(field!=v) { field=v; invalidate() } }
     private val stock=fillPaint(R.color.film_rail)
@@ -38,7 +45,7 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         c.rotate(contentRotation,w/2,h/2)
         val vertical=quarterOf(contentRotation)%2==1
         val room=(if(vertical) h-dp(8f) else w-dp(34f)).coerceAtLeast(1f)
-        val heading=context.getString(R.string.film_roll_label)
+        val heading=rollLabel.ifEmpty { context.getString(R.string.film_roll_label) }
         val fit=(room/label.measureText(heading).coerceAtLeast(1f)).coerceAtMost(1f)
         c.save(); c.scale(fit,fit,w/2,h/2-dp(8f))
         c.drawText(heading,w/2,centreBaseline(label,h/2-dp(8f)),label)

@@ -105,6 +105,13 @@ class SettingsActivity : AppCompatActivity() {
                     .show()
                 false
             }
+            click("roll_reset") {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setMessage(R.string.roll_reset_confirm)
+                    .setPositiveButton(android.R.string.ok) { _,_ -> prefs.resetRoll() }
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .show()
+            }
             click(Prefs.FORMAT_SD) {
                 // Formatting needs MOUNT_FORMAT_FILESYSTEMS (privileged): Android's own screen does it
                 startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
@@ -169,6 +176,7 @@ class SettingsActivity : AppCompatActivity() {
             when (key) {
                 Prefs.THEME -> prefs.applyTheme()
                 Prefs.STORAGE_LOCATION -> refreshSummaries()
+                "roll_length" -> prefs.resetRoll()
             }
         }
 

@@ -77,6 +77,52 @@
 
     <PreferenceScreen app:key="tab_display">
         <ListPreference
+            app:defaultValue="classic"
+            app:entries="@array/hud_style_entries"
+            app:entryValues="@array/hud_style_values"
+            app:iconSpaceReserved="false"
+            app:key="hud_style"
+            app:title="@string/pref_hud_style"
+            app:useSimpleSummaryProvider="true" />
+        <PreferenceCategory app:iconSpaceReserved="false" app:title="@string/pref_roll_category">
+            <ListPreference
+                app:defaultValue="0"
+                app:entries="@array/roll_length_entries"
+                app:entryValues="@array/roll_length_values"
+                app:iconSpaceReserved="false"
+                app:key="roll_length"
+                app:title="@string/pref_roll_length"
+                app:useSimpleSummaryProvider="true" />
+            <Preference
+                app:iconSpaceReserved="false"
+                app:key="roll_reset"
+                app:title="@string/pref_roll_reset"
+                app:summary="@string/pref_roll_reset_summary" />
+        </PreferenceCategory>
+        <PreferenceCategory app:iconSpaceReserved="false" app:title="@string/pref_controls">
+            <ListPreference
+                app:defaultValue="18"
+                app:entries="@array/dial_detent_entries"
+                app:entryValues="@array/dial_detent_values"
+                app:iconSpaceReserved="false"
+                app:key="dial_detent"
+                app:title="@string/pref_dial_sensitivity"
+                app:useSimpleSummaryProvider="true" />
+            <SwitchPreferenceCompat
+                app:defaultValue="true"
+                app:iconSpaceReserved="false"
+                app:key="dial_haptics"
+                app:title="@string/pref_dial_haptics" />
+            <MultiSelectListPreference
+                app:defaultValue="@array/fn_values"
+                app:entries="@array/fn_entries"
+                app:entryValues="@array/fn_values"
+                app:iconSpaceReserved="false"
+                app:key="fn_rows"
+                app:title="@string/pref_fn_rows"
+                app:summary="@string/pref_fn_rows_summary" />
+        </PreferenceCategory>
+        <ListPreference
             app:defaultValue="dark"
             app:entries="@array/theme_entries"
             app:entryValues="@array/theme_values"

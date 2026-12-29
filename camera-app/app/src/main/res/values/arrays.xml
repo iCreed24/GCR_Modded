@@ -82,4 +82,31 @@
         <item>10</item>
         <item>0</item>
     </string-array>
+    <string-array name="hud_style_entries">
+        <item>@string/hud_classic</item><item>@string/hud_minimal</item><item>@string/hud_technical</item>
+    </string-array>
+    <string-array name="hud_style_values" translatable="false">
+        <item>classic</item><item>minimal</item><item>technical</item>
+    </string-array>
+    <string-array name="roll_length_entries">
+        <item>@string/off</item><item>@string/roll_24</item><item>@string/roll_36</item>
+    </string-array>
+    <string-array name="roll_length_values" translatable="false">
+        <item>0</item><item>24</item><item>36</item>
+    </string-array>
+    <string-array name="dial_detent_entries">
+        <item>@string/dial_fast</item><item>@string/dial_normal</item><item>@string/dial_slow</item>
+    </string-array>
+    <string-array name="dial_detent_values" translatable="false">
+        <item>12</item><item>18</item><item>30</item>
+    </string-array>
+    <string-array name="fn_entries">
+        <item>@string/qm_metering</item><item>@string/qm_wb</item><item>@string/qm_af_area</item>
+        <item>@string/qm_focus</item><item>@string/qm_drive</item><item>@string/qm_bracket_ev</item>
+        <item>@string/qm_timer</item><item>@string/qm_film</item><item>@string/qm_ois</item><item>@string/qm_aspect</item>
+    </string-array>
+    <string-array name="fn_values" translatable="false">
+        <item>metering</item><item>wb</item><item>af_area</item><item>focus</item><item>drive</item>
+        <item>bracket_ev</item><item>timer</item><item>film</item><item>ois</item><item>aspect</item>
+    </string-array>
 </resources>

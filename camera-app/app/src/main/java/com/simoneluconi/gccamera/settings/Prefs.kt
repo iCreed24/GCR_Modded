@@ -9,6 +9,7 @@ import com.simoneluconi.gccamera.camera.FilmRecipe
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.ShotSettings
 import com.simoneluconi.gccamera.camera.StockBrowserState
+import com.simoneluconi.gccamera.camera.VirtualRoll
 
 /**
  * Typed access to the settings. The file is the one androidx.preference uses by default,
@@ -29,6 +30,26 @@ class Prefs(private val context: Context) {
         sp.edit().putStringSet("stock_favorites",clean.favorites)
             .putString("stock_recent",clean.recent.joinToString(","))
             .putString("stock_reference",clean.referenceId).apply()
+    }
+
+    val hudStyle get() = sp.getString("hud_style","classic").orEmpty().takeIf { it in setOf("classic","minimal","technical") } ?: "classic"
+    val showHistogram get() = hudStyle=="technical" || (hudStyle=="classic" && histogram)
+    val dialDetent get() = sp.getString("dial_detent","18")?.toFloatOrNull()?.takeIf { it in listOf(12f,18f,30f) } ?: 18f
+    val dialHaptics get() = sp.getBoolean("dial_haptics",true)
+    val fnRows get() = sp.getStringSet("fn_rows",FN_ROWS)?.intersect(FN_ROWS).orEmpty()
+    val rollLength get() = sp.getString("roll_length","0")?.toIntOrNull()?.takeIf { it==24 || it==36 } ?: 0
+    val rollCount get() = sp.getInt("roll_count",0).coerceIn(0,rollLength)
+    val rollGeneration get() = sp.getInt("roll_generation",0)
+
+    // Both settings and the writer's successful-save callback use the main thread.
+    // A save already in flight when a roll is reset must not advance the new roll.
+    fun resetRoll() {
+        sp.edit().putInt("roll_count",0).putInt("roll_generation",rollGeneration+1).apply()
+    }
+    fun recordRollFrame(generation:Int) {
+        val count=rollCount
+        val next=VirtualRoll.next(rollLength,count,rollGeneration,generation)
+        if(next!=count) sp.edit().putInt("roll_count",next).apply()
     }
 
     val saveToInternal get() = sp.getString(STORAGE_LOCATION, "sd") == "internal"
@@ -167,6 +188,7 @@ class Prefs(private val context: Context) {
         const val RAW = "raw"
         const val JPEG_QUALITY = "jpeg_quality"
         const val THEME = "theme"
+        val FN_ROWS = setOf("metering","wb","af_area","focus","drive","bracket_ev","timer","film","ois","aspect")
         const val GRID = "grid"
         const val LEVEL = "level"
         // A new key, off by default: the old "histogram" (a panel widget, on by default) is dropped

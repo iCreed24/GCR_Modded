@@ -32,53 +32,9 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
     private val name=TextPaint(textPaint(13f,R.color.slr_ink,true,Paint.Align.CENTER))
     private val rect=RectF()
 
-    private val lcdHeading=TextPaint(textPaint(10f,R.color.slr_muted,true))
-    private val lcdName=TextPaint(textPaint(13f,R.color.slr_ink,true))
-    private val lcdRule=strokePaint(R.color.slr_border,1f)
-    private val lcdSegments=Paint(Paint.ANTI_ALIAS_FLAG)
-    var lcdPalette=InstrumentPalette.OLIVE
-        set(v) { field=v; applyPalette(); invalidate() }
-
-    init { applyPalette() }
-    private fun applyPalette() {
-        lcdHeading.color=lcdPalette.muted
-        lcdName.color=lcdPalette.ink
-        lcdRule.color=lcdPalette.rule
-        lcdSegments.color=lcdPalette.ink
-    }
-
-    private fun drawLcdFilm(c: Canvas,w: Float,h: Float) {
-        val vertical=quarterOf(contentRotation)%2==1
-        c.save()
-        c.rotate(contentRotation,w/2,h/2)
-        val pad=dp(7f)
-        val room=(if(vertical) h else w)-2*pad
-        val left=(w-room)/2
-        val right=left+room
-        val heading=rollLabel.ifEmpty { context.getString(R.string.film_roll_label) }
-        val count=heading.substringAfterLast(' ')
-        val prefix=heading.substringBeforeLast(' ')
-        val counter=count.contains('/') && count.all { it.isDigit() || it=='/' } && prefix!=heading
-        val cy=h/2-dp(10f)
-        val headingRoom=if(counter && !vertical) room*.49f else room
-        val shown=TextUtils.ellipsize(if(counter && !vertical) prefix else heading,lcdHeading,headingRoom.coerceAtLeast(1f),TextUtils.TruncateAt.END)
-        c.drawText(shown.toString(),left,centreBaseline(lcdHeading,cy),lcdHeading)
-        if(counter && !vertical && !LcdDigits.draw(c,count,right,cy,room*.49f,dp(15f),lcdSegments)) {
-            lcdHeading.textAlign=Paint.Align.RIGHT
-            c.drawText(count,right,centreBaseline(lcdHeading,cy),lcdHeading)
-            lcdHeading.textAlign=Paint.Align.LEFT
-        }
-        val displayed=TextUtils.ellipsize(text,lcdName,(room-dp(9f)).coerceAtLeast(1f),TextUtils.TruncateAt.END)
-        c.drawText(displayed.toString(),left,centreBaseline(lcdName,h/2+dp(10f)),lcdName)
-        c.drawText("›",right-dp(6f),centreBaseline(lcdName,h/2+dp(10f)),lcdName)
-        c.restore()
-        c.drawLine(pad,h-dp(1f),w-pad,h-dp(1f),lcdRule)
-    }
-
     override fun onDraw(c: Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
         if(w<dp(12f) || h<dp(12f)) return
-        if(id==R.id.btn_film) { drawLcdFilm(c,w,h); return }
         rect.set(dp(1f),dp(1f),w-dp(1f),h-dp(1f))
         c.drawRoundRect(rect,dp(4f),dp(4f),if(id==R.id.btn_advance) control else frame)
         c.drawRoundRect(rect,dp(4f),dp(4f),edge)

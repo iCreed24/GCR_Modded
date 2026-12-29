@@ -1901,7 +1901,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         rowShutter.wheelSelected=selected===rowShutter
         rowAperture.wheelSelected=selected===rowAperture
         rowIso.wheelSelected=selected===rowIso
-        exposureWheel.visibility=if(selected!=null) View.VISIBLE else View.GONE
+        exposureWheel.visibility=if(selected!=null) View.VISIBLE else View.INVISIBLE
         exposureWheel.setTarget(selected?.label.orEmpty(),selected?.value.orEmpty(),selected!=null)
     }
 
@@ -1965,12 +1965,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun applyDisplayPrefs() {
         val palette=if(prefs.lcdAmber) InstrumentPalette.AMBER else InstrumentPalette.OLIVE
         findViewById<View>(R.id.instrument).background=palette.bezel((2*resources.displayMetrics.density).toInt())
-        filmButton.lcdPalette=palette
         rowShutter.lcdPalette=palette
         rowAperture.lcdPalette=palette
         rowIso.lcdPalette=palette
         meter.lcdPalette=palette
         val minimal=prefs.hudStyle=="minimal"
+        val optical=prefs.hudStyle=="classic"
+        overlay.opticalFinder = optical
+        status.optical = optical
         overlay.grid = if(minimal) "off" else prefs.grid
         overlay.levelEnabled = !minimal && prefs.level
         overlay.invalidate()

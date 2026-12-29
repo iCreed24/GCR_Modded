@@ -1,21 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/slr_border">
-    <item>
-        <selector>
-            <item android:state_activated="true">
-                <shape android:shape="rectangle">
-                    <solid android:color="@color/slr_control" />
-                    <stroke android:color="@color/slr_amber" android:width="1dp" />
-                    <corners android:radius="2dp" />
-                </shape>
-            </item>
-            <item>
-                <shape android:shape="rectangle">
-                    <solid android:color="@color/slr_control" />
-                    <corners android:radius="2dp" />
-                </shape>
-            </item>
-        </selector>
+<!-- Physical-looking push key, not an Android ripple. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="@color/slr_recess" />
+            <stroke android:width="2dp" android:color="@color/slr_amber" />
+            <corners android:radius="5dp" />
+        </shape>
     </item>
-</ripple>
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="@color/slr_control" />
+            <stroke android:width="2dp" android:color="@color/slr_amber" />
+            <corners android:radius="5dp" />
+        </shape>
+    </item>
+    <item>
+        <layer-list>
+            <item>
+                <shape>
+                    <solid android:color="@color/slr_recess" />
+                    <corners android:radius="6dp" />
+                    <stroke android:width="1dp" android:color="@color/slr_border" />
+                </shape>
+            </item>
+            <item android:left="3dp" android:top="2dp" android:right="3dp" android:bottom="4dp">
+                <shape>
+                    <gradient android:startColor="#FF46483E" android:endColor="#FF22241E" android:angle="270" />
+                    <corners android:radius="4dp" />
+                    <stroke android:width="1dp" android:color="@color/slr_metal_dark" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

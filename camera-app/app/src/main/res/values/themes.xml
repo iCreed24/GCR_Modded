@@ -53,6 +53,8 @@
         <item name="android:textSize">11sp</item>
         <item name="android:textColor">@color/slr_ink</item>
         <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
     </style>

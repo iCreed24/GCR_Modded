@@ -309,4 +309,5 @@
     <string name="recipe_page_color">Color</string>
     <string name="recipe_page_texture">Texture</string>
     <string name="pref_lcd_style">Instrument LCD</string>
+    <string name="panel_menu">MENU</string>
 </resources>

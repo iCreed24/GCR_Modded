@@ -38,6 +38,10 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
 
     private var aspectRatio = 4f / 3f
 
+    /** Classic HUD: peripheral framing marks and a quiet centre reticle. */
+    var opticalFinder = true
+        set(v) { if(field!=v) { field=v; invalidate() } }
+
     var levelEnabled = true
     var af = Af.NONE
         set(v) {
@@ -122,20 +126,21 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
     private val shadow = strokePaint(R.color.overlay_shadow, 3f)
     private val gridLine = strokePaint(R.color.overlay_line, .65f).apply { alpha=142 }
     private val gridShadow = strokePaint(R.color.overlay_shadow,1.6f)
-    private val levelOk = strokePaint(R.color.ok, 2f)
-    private val levelLine = strokePaint(R.color.overlay_line, 2f)
+    private val levelOk = strokePaint(R.color.slr_amber, 1.2f)
+    private val levelLine = strokePaint(R.color.overlay_line, 1.2f)
     private val mask = fillPaint(R.color.overlay_mask)
     private val afPaint = strokePaint(R.color.overlay_line, 2f)
     private val afOk = strokePaint(R.color.ok, 2.5f)
     private val afFail = strokePaint(R.color.error, 2.5f)
     private val afIdle = strokePaint(R.color.overlay_line, 1.2f)
-    private val facePaint = textPaint(12f, R.color.on_surface, true)
+    private val reticle = strokePaint(R.color.overlay_line, .8f).apply { alpha=150 }
+    private val facePaint = textPaint(11f, R.color.slr_ink, true)
     private val countPaint = textPaint(96f, R.color.overlay_line, true, Paint.Align.CENTER).apply {
         setShadowLayer(dp(4f), 0f, 0f, color(R.color.overlay_shadow))
     }
-    private val bannerBg = fillPaint(R.color.surface)
+    private val bannerBg = fillPaint(R.color.slr_recess)
     private val bannerWarn = fillPaint(R.color.warning)
-    private val bannerText = TextPaint(textPaint(14f, R.color.on_surface, true))
+    private val bannerText = TextPaint(textPaint(14f, R.color.slr_ink, true))
     private val blinkPaint = fillPaint(R.color.overlay_line)
     private val rect = RectF()
 
@@ -184,6 +189,16 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         }
         val gw = r - l
         val gh = b - t
+        if(opticalFinder) {
+            val tick=dp(10f)
+            val x1=l+gw*f; val x2=r-gw*f
+            val y1=t+gh*f; val y2=b-gh*f
+            vLine(c,x1,t,t+tick); vLine(c,x2,t,t+tick)
+            vLine(c,x1,b-tick,b); vLine(c,x2,b-tick,b)
+            hLine(c,y1,l,l+tick); hLine(c,y2,l,l+tick)
+            hLine(c,y1,r-tick,r); hLine(c,y2,r-tick,r)
+            return
+        }
         vLine(c, l + gw * f, t, b)
         vLine(c, r - gw * f, t, b)
         hLine(c, t + gh * f, l, r)
@@ -205,8 +220,8 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         val base = Math.round(roll / 90f) * 90f
         val dev = roll - base
         if (abs(dev) > 30f) return
-        val half = h * 0.18f
-        val gap = h * 0.07f
+        val half = h * (if(opticalFinder) .055f else .18f)
+        val gap = h * (if(opticalFinder) .15f else .07f)
         val cx = w / 2
         val cy = h / 2
         val p = if (abs(dev) < 0.8f) levelOk else levelLine
@@ -229,17 +244,17 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
             val tw = facePaint.measureText(it) + dp(20f)
             val top = dp(34f)
             rect.set(dp(10f), top, dp(10f) + tw, top + dp(24f))
-            c.drawRoundRect(rect, dp(12f), dp(12f), bannerBg)
+            c.drawRect(rect, bannerBg)
             c.drawText(it, rect.left + dp(10f), centreBaseline(facePaint, rect.centerY()), facePaint)
         }
         val p = when (af) {
             // A touched point stays marked, thinner, until it is reset
-            Af.NONE -> if (afTouched) afIdle else return
+            Af.NONE -> if (afTouched) afIdle else if(opticalFinder) reticle else return
             Af.FOCUSING -> afPaint
             Af.OK -> afOk
             Af.FAILED -> afFail
         }
-        val s = h * 0.11f
+        val s = h * (if(opticalFinder && af==Af.NONE && !afTouched) .075f else .11f)
         val cx = (w * afX).coerceIn(s, w - s)
         val cy = (h * afY).coerceIn(s, h - s)
         val k = s * 0.35f
@@ -273,7 +288,7 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         c.save()
         c.rotate(contentRotation, w / 2, top + bh / 2)
         rect.set(left, top, left + bw, top + bh)
-        c.drawRoundRect(rect, dp(14f), dp(14f), bannerBg)
+        c.drawRect(rect, bannerBg)
         if (bannerWarning) c.drawRect(left + dp(6f), top + pad, left + dp(9f), top + bh - pad, bannerWarn)
         c.translate(left + pad, top + pad)
         layout.draw(c)

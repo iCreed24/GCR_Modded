@@ -3,7 +3,8 @@ package com.simoneluconi.gccamera.camera
 /**
  * Original, lightweight film-inspired recipes for the M9MO's five-step JPEG controls.
  * A Kelvin value is a fixed illuminant choice, not an AWB tint shift. Presets affect the ISP
- * output before JPEG encoding; no image-sized software buffer or second JPEG encode is needed.
+ * output before JPEG encoding for the hardware profiles. Software profiles reset the ISP controls
+ * and use a shared native RGB transform after decoding.
  * Values are starting points for GC200 calibration, not measurements or film-stock emulations.
  */
 enum class FilmSimulation(
@@ -12,6 +13,7 @@ enum class FilmSimulation(
     val contrast: Int,
     val saturation: Int,
     val kelvin: Int? = null,
+    val software: Int = 0,
 ) {
     STANDARD("standard", 0, 0, 0),
     SOFT_PORTRAIT("soft_portrait", -2, -1, -1),
@@ -19,7 +21,11 @@ enum class FilmSimulation(
     DOCUMENTARY("documentary", -1, 1, -2),
     VIVID_SLIDE("vivid_slide", 0, 2, 2),
     CINEMA_NIGHT("cinema_night", -1, 1, -1, 4300),
-    SILVER_FADE("silver_fade", -2, -2, -2);
+    SILVER_FADE("silver_fade", -2, -2, -2),
+    MONO_CLASSIC("mono_classic", 0, 0, 0, software = 1),
+    MONO_CONTRAST("mono_contrast", 0, 0, 0, software = 2),
+    NEGATIVE_PASTEL("negative_pastel", 0, 0, 0, software = 3),
+    CINEMA_SOFT("cinema_soft", 0, 0, 0, software = 4);
 
     val levels: Map<String, String>
         get() = mapOf(
@@ -50,7 +56,7 @@ data class FilmCapabilities(
     }
 
     fun supports(film: FilmSimulation): Boolean =
-        film == FilmSimulation.STANDARD ||
+        film == FilmSimulation.STANDARD || film.software != 0 ||
             (film.levels.all { (key, value) -> value in levels[key].orEmpty() && "0" in levels[key].orEmpty() } &&
                 (film.kelvin == null || supportsKelvin(film.kelvin)))
 

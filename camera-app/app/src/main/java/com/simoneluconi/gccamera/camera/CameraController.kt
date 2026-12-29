@@ -51,6 +51,7 @@ class CameraController(private val listener: Listener) {
         fun onStatus(status: LiveStatus)
         /** A new histogram is ready; fetch it with [copyHistogram]. */
         fun onHistogram()
+        fun onFilmPreview(style: Int, pixels: IntArray?)
     }
 
     /** PAUSED: open with the lens out but no preview, waiting to resume or to be released. */
@@ -67,6 +68,7 @@ class CameraController(private val listener: Listener) {
     private var settings = ShotSettings()
     private var appliedFilm: FilmSelection? = null
     private var captureFilm: FilmSelection? = null
+    private var captureJpegQuality = 95
     private var zoom = 0
     private var captureAfterFocus = false
     /** A half press came during a capture: it focuses once the preview is back. */
@@ -77,6 +79,7 @@ class CameraController(private val listener: Listener) {
     /** shutdown() came during a capture: the thread quits once the camera is released. */
     private var quitAfterRelease = false
     private var framesEnabled = true
+    private val filmFramePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private var frameBuffer: ByteArray? = null
     /** The frame buffer is in the JNI's queue (Camera1 keeps it there across stopPreview). */
     private var frameArmed = false
@@ -553,6 +556,7 @@ class CameraController(private val listener: Listener) {
         // Freeze the recipe for all frames of this shutter press; later UI changes do not
         // relabel pictures that are still being delivered.
         captureFilm = appliedFilm
+        captureJpegQuality = settings.jpegQuality
         state = State.CAPTURING
         dropPendingRaw()
         frameIndex = 0
@@ -695,7 +699,7 @@ class CameraController(private val listener: Listener) {
         } catch (_: RuntimeException) {
             ShotInfo(null, null, null, null, null, null, null)
         }
-        val frame = FrameInfo(index, frameCount, frameEv, captureFilm)
+        val frame = FrameInfo(index, frameCount, frameEv, captureFilm, captureJpegQuality)
         frameIndex++
         val raw = pendingRaw
         pendingRaw = null
@@ -889,7 +893,22 @@ class CameraController(private val listener: Listener) {
         frameArmed = false
         if (data == null) return@PreviewCallback
         analyse(data)
-        handler.postDelayed(rearm, FRAME_MS)
+        val style = appliedFilm?.profile?.software ?: 0
+        if (style != 0 && previewing() && filmFramePending.compareAndSet(false, true)) {
+            val pixels = try {
+                NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style)
+            } catch (e: LinkageError) {
+                Log.e(TAG, "film preview unavailable", e)
+                null
+            } catch (e: OutOfMemoryError) {
+                Log.e(TAG, "film preview memory", e)
+                null
+            }
+            main.post {
+                try { listener.onFilmPreview(style, pixels) } finally { filmFramePending.set(false) }
+            }
+        }
+        handler.postDelayed(rearm, if (style != 0) 100L else FRAME_MS)
     }
 
     /** Histogram of the Y plane, sampled every 8th pixel, plus a centre-weighted mean. */

@@ -85,6 +85,8 @@ object JpegMeta {
             attr("gc:FilmSaturation", film.controls["saturation"])
             attr("gc:FilmWB", film.whiteBalance)
             attr("gc:FilmKelvin", film.kelvin)
+            attr("gc:FilmEngine", if (film.profile.software == 0) "isp" else "software_v1")
+            attr("gc:FilmRenderStatus", c.filmRenderStatus)
         }
     }
 

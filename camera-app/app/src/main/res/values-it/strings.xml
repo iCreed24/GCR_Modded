@@ -141,4 +141,11 @@
     <string name="reset_confirm">Riportare tutte le impostazioni della fotocamera ai valori predefiniti?</string>
     <string name="pref_about">Informazioni</string>
     <string name="about_summary">Versione %1$s · firmware ISP %2$s</string>
+    <string name="film_button">Pellicola</string>
+    <string name="film_mono_classic">B&amp;N classico</string>
+    <string name="film_mono_contrast">B&amp;N contrastato</string>
+    <string name="film_negative_pastel">Negativo pastello</string>
+    <string name="film_cinema_soft">Cinema soft</string>
+    <string name="toast_film_render_failed">Elaborazione pellicola non riuscita; JPEG originale salvato</string>
+    <string name="toast_film_busy">Salvataggio del JPEG precedente in corso</string>
 </resources>

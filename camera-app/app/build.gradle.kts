@@ -37,7 +37,7 @@ android {
         create("filmTrial") {
             initWith(getByName("release"))
             applicationIdSuffix = ".films"
-            versionNameSuffix = "-films-v1"
+            versionNameSuffix = "-films-v1.1"
             matchingFallbacks += listOf("release")
             manifestPlaceholders["cameraAppLabel"] = "GC Camera Films"
         }

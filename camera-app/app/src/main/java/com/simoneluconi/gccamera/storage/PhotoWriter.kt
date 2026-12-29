@@ -12,8 +12,10 @@ import android.os.Bundle
 import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
+import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.CameraModel
 import com.simoneluconi.gccamera.camera.FilmSelection
+import com.simoneluconi.gccamera.camera.NativeFilm
 import com.simoneluconi.gccamera.camera.Pasm
 import com.simoneluconi.gccamera.camera.RawLayout
 import com.simoneluconi.gccamera.camera.ShotInfo
@@ -61,7 +63,11 @@ class CaptureTags(
     val zoomStep: Int,
     val zoomMax: Int,
     val film: FilmSelection? = null,
-)
+    val jpegQuality: Int = 95,
+) {
+    // Writer thread only. Requested profile is retained separately from outcome.
+    var filmRenderStatus: String? = null
+}
 
 /**
  * Saves shots through MediaStore on a low-priority thread, so the viewfinder never waits for
@@ -69,6 +75,9 @@ class CaptureTags(
  * One per process ([get]): saves outlive the activity that took the shot.
  */
 class PhotoWriter private constructor(private val context: Context) {
+
+    private val filmPending = java.util.concurrent.atomic.AtomicInteger(0)
+    fun filmBusy(): Boolean = filmPending.get() > 0
 
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -112,6 +121,8 @@ class PhotoWriter private constructor(private val context: Context) {
         done: (dngFailed: Boolean) -> Unit,
     ) {
         SaveService.begin(context)
+        val software = (meta.capture.film?.profile?.software ?: 0) != 0
+        if (software) filmPending.incrementAndGet()
         executor.execute {
             var jpegReported = false
             var dngFailed = raw != null
@@ -119,7 +130,24 @@ class PhotoWriter private constructor(private val context: Context) {
             try {
                 val base = sequence.base ?: freeBase(target, folder, sequence).also { sequence.base = it }
                 val baseName = if (frameCount > 1) "${base}_${frameIndex + 1}" else base
-                val uri = writeJpeg(target, folder, "$baseName.jpg", jpeg, meta)
+                val style = meta.capture.film?.profile?.software ?: 0
+                val rendered = if (style != 0) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    val result = try {
+                        NativeFilm.jpeg(jpeg, style, meta.capture.jpegQuality.coerceIn(1, 100))
+                    } catch (e: LinkageError) {
+                        Log.e(TAG, "film render unavailable", e); null
+                    } catch (e: OutOfMemoryError) {
+                        Log.e(TAG, "film render memory", e); null
+                    }
+                    meta.capture.filmRenderStatus = if (result != null) "applied" else "failed_original_saved"
+                    Log.i("GcFilm", "JPEG style=$style ms=${android.os.SystemClock.elapsedRealtime()-start} result=${meta.capture.filmRenderStatus}")
+                    if (result == null) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(context, R.string.toast_film_render_failed, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    result ?: jpeg
+                } else jpeg
+                val uri = writeJpeg(target, folder, "$baseName.jpg", rendered, meta)
                 jpegReported = true
                 jpegSaved(uri)
                 if (raw != null && layout != null) {
@@ -132,6 +160,7 @@ class PhotoWriter private constructor(private val context: Context) {
                 Log.e(TAG, "save failed", e)
             } finally {
                 if (!jpegReported) jpegSaved(null)
+                if (software) filmPending.decrementAndGet()
                 done(dngFailed)
                 SaveService.end()
             }

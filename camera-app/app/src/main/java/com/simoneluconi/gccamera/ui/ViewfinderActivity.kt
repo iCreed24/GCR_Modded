@@ -93,6 +93,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private lateinit var preview: SurfaceView
     private lateinit var review: ImageView
+    private lateinit var filmPreview: ImageView
+    private lateinit var filmButton: TextView
+    private var filmBitmap: Bitmap? = null
+    private val expireFilmPreview = Runnable { filmPreview.visibility = View.GONE }
     private lateinit var overlay: ViewfinderOverlayView
     private lateinit var hud: View
     private lateinit var status: StatusBarView
@@ -173,6 +177,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
         preview = findViewById(R.id.preview)
         review = findViewById(R.id.review)
+        filmPreview = findViewById(R.id.film_preview)
+        filmButton = findViewById(R.id.btn_film)
+        filmButton.setOnClickListener { showFilmLibrary() }
         overlay = findViewById(R.id.overlay)
         hud = findViewById(R.id.hud)
         status = findViewById(R.id.status)
@@ -327,6 +334,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onPause() {
         resumed = false
+        clearFilmPreview()
         cancelCountdown()
         hideQuickMenu()
         hideReview()
@@ -459,6 +467,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     override fun onCaptureStart() {
+        clearFilmPreview()
         captureOrientation = orientation.exifOrientation
         // Now, while surely in front: after a long exposure and Home the service could not start
         if (!captureHold) {
@@ -490,7 +499,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             lastInfo = info
             if (!halfPressed) overlay.af = Af.NONE
             refreshExposureUi()
-            showReview(jpeg)
+            if ((frame.film?.profile?.software ?: 0) == 0) showReview(jpeg)
         }
     }
 
@@ -521,6 +530,44 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (!hadLive && hasLiveExposure()) controller.setFramesEnabled(framesWanted())
         if (hasLiveExposure()) refreshExposureUi()
         overlay.faceLabel = status.faceCount?.takeIf { shot.afArea == "face" }?.let { getString(R.string.face_count, it) }
+    }
+
+    override fun onFilmPreview(style: Int, pixels: IntArray?) {
+        if (!resumed || shot.film.software != style || captureHold) return
+        if (pixels == null) { clearFilmPreview(); return }
+        val w = CameraController.PREVIEW_W / 2
+        val h = CameraController.PREVIEW_H / 2
+        if (pixels.size != w * h) return
+        val bitmap = filmBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmBitmap = it }
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        filmPreview.setImageBitmap(bitmap)
+        filmPreview.visibility = View.VISIBLE
+        main.removeCallbacks(expireFilmPreview)
+        main.postDelayed(expireFilmPreview, 700)
+    }
+
+    private fun requestCapture() {
+        if (writer.filmBusy()) {
+            Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
+        } else controller.capture()
+    }
+
+    private fun clearFilmPreview() {
+        main.removeCallbacks(expireFilmPreview)
+        filmPreview.visibility = View.GONE
+    }
+
+    private fun showFilmLibrary() {
+        val films = caps?.films?.available ?: return
+        val selected = films.indexOf(shot.film).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.qm_film)
+            .setSingleChoiceItems(films.map(::filmLabel).toTypedArray(), selected) { dialog, which ->
+                setShot(shot.copy(film = films[which]))
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     override fun onHistogram() {
@@ -612,7 +659,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         main.removeCallbacks(clearTapFocus)
         overlay.af = Af.FOCUSING
         controller.focus()
-        controller.capture()
+        requestCapture()
     }
 
     private fun zoomDirection(keyCode: Int) = if (keyCode == KeyEvent.KEYCODE_ZOOM_IN) 1 else -1
@@ -678,7 +725,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             return
         }
         // The self-timer runs first, then the drive mode (single or a bracket) takes the shot
-        if (shot.timer > 0) startCountdown(shot.timer) else controller.capture()
+        if (shot.timer > 0) startCountdown(shot.timer) else requestCapture()
     }
 
     /**
@@ -825,7 +872,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             controller.setTimerLed(0)
             overlay.af = Af.FOCUSING
             controller.focus()
-            controller.capture()
+            requestCapture()
         }
     }
 
@@ -840,9 +887,12 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun setShot(s: ShotSettings) {
         if (s == shot) return
+        val filmChanged = s.film != shot.film
+        if (filmChanged) clearFilmPreview()
         shot = s
         prefs.saveShot(s)
         controller.setSettings(s)
+        if (filmChanged) controller.setFramesEnabled(framesWanted())
         overlay.aspect = s.aspect
         status.ois = (caps?.hasOis ?: true) && s.ois
         status.invalidate()
@@ -1032,6 +1082,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         FilmSimulation.VIVID_SLIDE -> R.string.film_vivid_slide
         FilmSimulation.CINEMA_NIGHT -> R.string.film_cinema_night
         FilmSimulation.SILVER_FADE -> R.string.film_silver_fade
+        FilmSimulation.MONO_CLASSIC -> R.string.film_mono_classic
+        FilmSimulation.MONO_CONTRAST -> R.string.film_mono_contrast
+        FilmSimulation.NEGATIVE_PASTEL -> R.string.film_negative_pastel
+        FilmSimulation.CINEMA_SOFT -> R.string.film_cinema_soft
     })
 
     // --- Readouts ---
@@ -1142,7 +1196,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     /** Preview frames feed the histogram, and the M meter until the HAL reports live metering. */
-    private fun framesWanted() = prefs.histogram || !hasLiveExposure()
+    private fun framesWanted() = shot.film.software != 0 || prefs.histogram || !hasLiveExposure()
 
     /**
      * The HAL publishes the live-* readouts only once the preview runs, so the caps (read at
@@ -1197,6 +1251,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 zoomStep = zoom,
                 zoomMax = caps?.maxZoom ?: 0,
                 film = frame.film,
+                jpegQuality = frame.jpegQuality,
             ),
         )
         // A bracket's frames all carry the time of the shutter
@@ -1237,7 +1292,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         // Until the camera answers, the saved setting: it was valid when it was saved
         val on = shot.raw && (caps == null || caps?.rawLayout != null)
         status.format = getString(if (on) R.string.format_jpeg_raw else R.string.format_jpeg)
-        status.film = shot.film.takeUnless { it == FilmSimulation.STANDARD }?.let(::filmLabel).orEmpty()
+        status.film = ""
+        filmButton.text = if (shot.film == FilmSimulation.STANDARD) getString(R.string.film_button) else filmLabel(shot.film)
         status.shotsLeft = target?.freeBytes()?.let { (it / shotBytes()).toInt() } ?: -1
         status.invalidate()
     }

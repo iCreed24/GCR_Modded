@@ -232,7 +232,7 @@ data class ShotInfo(
 }
 
 /** Where a JPEG sits in a bracket sequence; a single shot is frame 0 of 1. */
-data class FrameInfo(val index: Int, val count: Int, val ev: String?, val film: FilmSelection? = null) {
+data class FrameInfo(val index: Int, val count: Int, val ev: String?, val film: FilmSelection? = null, val jpegQuality: Int = 95) {
     companion object {
         val SINGLE = FrameInfo(0, 1, null)
     }

@@ -11,13 +11,14 @@ add_library(gccore STATIC
     src/dng.cpp
     src/isp.cpp
     src/lens.cpp
+    src/film.cpp
 )
 target_include_directories(gccore PUBLIC include)
 target_compile_options(gccore PRIVATE -Wall -Wextra -O2)
 
 # Reading the ISP's JPEG (matchIsp) needs libjpeg(-turbo); the parent provides a `jpeg` target
 if(GCCORE_WITH_JPEG)
-    target_sources(gccore PRIVATE src/jpeg.cpp)
+    target_sources(gccore PRIVATE src/jpeg.cpp src/film_jpeg.cpp)
     target_link_libraries(gccore PUBLIC jpeg)
     target_compile_definitions(gccore PUBLIC GCCORE_WITH_JPEG=1)
 endif()

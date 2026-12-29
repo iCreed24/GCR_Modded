@@ -15,9 +15,9 @@ class FilmSimulationTest {
 
     @Test fun stableIdsAndValidRecipes() {
         val presets = FilmSimulation.entries
-        assertEquals(7, presets.size)
+        assertEquals(11, presets.size)
         assertEquals(presets.size, presets.map { it.id }.toSet().size)
-        assertEquals(presets.size, presets.map { it.levels to it.kelvin }.toSet().size)
+        assertEquals(presets.size, presets.map { Triple(it.levels, it.kelvin, it.software) }.toSet().size)
         for (preset in presets) {
             assertEquals(preset, FilmSimulation.of(preset.id))
             assertTrue(full.supports(preset))
@@ -45,7 +45,7 @@ class FilmSimulationTest {
 
     @Test fun oldHalGetsNoUnsupportedParameters() {
         val old = FilmCapabilities(emptyMap(), setOf("auto"), null, null, null)
-        assertEquals(listOf(FilmSimulation.STANDARD), old.available)
+        assertEquals(5, old.available.size)
         val fallback = old.resolve(FilmSimulation.GOLDEN_MEMORY, "daylight")
         assertEquals(FilmSimulation.STANDARD, fallback.profile)
         assertTrue(fallback.controls.isEmpty())
@@ -55,7 +55,7 @@ class FilmSimulationTest {
 
     @Test fun incompleteHalHidesRecipesAndStillResetsSupportedControls() {
         val partial = full.copy(levels = mapOf("contrast" to allLevels))
-        assertEquals(listOf(FilmSimulation.STANDARD), partial.available)
+        assertEquals(5, partial.available.size)
         assertEquals(mapOf("contrast" to "0"), partial.resolve(FilmSimulation.DOCUMENTARY, "auto").controls)
         val noKelvin = full.copy(whiteBalances = setOf("auto", "daylight"))
         assertFalse(noKelvin.supports(FilmSimulation.GOLDEN_MEMORY))
@@ -65,6 +65,17 @@ class FilmSimulationTest {
         assertEquals("auto", full.copy(kelvinStep = 0).resolve(FilmSimulation.STANDARD, "kelvin").whiteBalance)
         assertFalse(full.copy(kelvinMin = 7000).supportsKelvin(6500))
         assertFalse(full.supportsKelvin(6550))
+    }
+
+    @Test fun softwareProfilesUseNeutralIspAndStableRendererIds() {
+        val software = FilmSimulation.entries.filter { it.software != 0 }
+        assertEquals(listOf(1, 2, 3, 4), software.map { it.software })
+        for (profile in software) {
+            val selected = full.resolve(profile, "auto")
+            assertEquals(profile, selected.profile)
+            assertTrue(selected.controls.values.all { it == "0" })
+            assertNull(selected.kelvin)
+        }
     }
 
     @Test fun captureSnapshotIsIndependentOfNextSelection() {

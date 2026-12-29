@@ -3,3 +3,5 @@
 
 # JNI entry points are looked up by name
 -keep class com.simoneluconi.gccamera.raw.NativeDng { native <methods>; }
+
+-keep class com.simoneluconi.gccamera.camera.NativeFilm { native <methods>; }

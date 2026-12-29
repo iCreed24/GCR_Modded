@@ -1,6 +1,5 @@
 package com.simoneluconi.gccamera.storage
 
-import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -27,6 +26,7 @@ class RollBackup(private val context:Context) {
     private val store=RollStore.get(context)
     private val lab=FilmLab(context)
     private val resolver=context.contentResolver
+    private val media=RollMedia(context)
 
     private data class Photo(val entry:ZipEntry,val sha:String)
     private data class Staged(val frame:RollFrame,val negative:Photo?,val developed:Photo?)
@@ -156,7 +156,7 @@ class RollBackup(private val context:Context) {
                 check(file.isFile && file.length()==neg.entry.size &&
                     file.inputStream().use {copyDigest(it,null,neg.entry.size)}==neg.sha) {"Existing negative differs"}
             }
-            val previous=findExisting(outputName(frame))
+            val previous=media.find(media.name(frame))
             check(previous.size<=1) {"Ambiguous existing JPEG"}
             previous.firstOrNull()?.let {e->
                 check(dev!=null) {"A newer developed JPEG exists; use a later backup"}
@@ -180,6 +180,7 @@ class RollBackup(private val context:Context) {
                     try {
                         FileOutputStream(part).use {out->check(verifyZip(zip,neg.entry,out)==neg.sha);out.fd.sync()}
                         check(!file.exists() && part.renameTo(file))
+                        FilmLab.syncDirectory(rollDir)
                     } finally {if(part.exists())part.delete()}
                 }
             }
@@ -194,60 +195,45 @@ class RollBackup(private val context:Context) {
         return id
     }
 
-    private data class Existing(val uri:Uri,val pending:Boolean,val owner:String?,val path:String?)
-    @Suppress("DEPRECATION")
-    private fun findExisting(name:String):List<Existing> {
-        val result=ArrayList<Existing>()
-        for(volume in MediaStore.getExternalVolumeNames(context)) {
-            val collection=MediaStore.Images.Media.getContentUri(volume)
-            resolver.query(MediaStore.setIncludePending(collection),
-                arrayOf(MediaStore.Images.Media._ID,MediaStore.MediaColumns.IS_PENDING,
-                    MediaStore.MediaColumns.OWNER_PACKAGE_NAME,MediaStore.MediaColumns.RELATIVE_PATH),
-                "${MediaStore.MediaColumns.DISPLAY_NAME}=?",arrayOf(name),null)?.use {c->
-                while(c.moveToNext())result.add(Existing(ContentUris.withAppendedId(collection,c.getLong(0)),c.getInt(1)==1,c.getString(2),c.getString(3)))
-            } ?: error("Cannot check existing media")
-        }
-        return result
-    }
     private fun matches(uri:Uri,p:Photo):Boolean = runCatching {
         checkNotNull(resolver.openInputStream(uri)).use {copyDigest(it,null,p.entry.size)}==p.sha
     }.getOrDefault(false)
-    private fun outputName(f:RollFrame)="GC_ROLL_${f.rollId.replace("-","")}_${"%02d".format(Locale.US,f.number)}.jpg"
     private fun restoreJPEG(zip:ZipFile,f:RollFrame,p:Photo):Uri {
-        val name=outputName(f)
-        val previous=findExisting(name)
+        val name=media.name(f)
+        val previous=media.find(name)
         check(previous.size<=1) {"Ambiguous existing JPEG"}
         previous.firstOrNull()?.let {e->
             if(matches(e.uri,p)) {
                 if(e.pending) {
                     check(e.owner==context.packageName)
-                    check(resolver.update(e.uri,ContentValues().apply {put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
+                    media.publish(e.uri)
                 }
                 return e.uri
             }
             // Only our unpublished restore-specific temp is disposable. Never touch a
             // published matching-name file or an unrelated app's pending file.
             check(e.pending && e.owner==context.packageName && e.path=="DCIM/$RESTORE_FOLDER/") {"Existing JPEG differs"}
-            check(resolver.delete(e.uri,null,null)==1)
+            check(media.deleteOwnPending(e.uri))
         }
         val uri=checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri(f.volume),ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg")
             put(MediaStore.MediaColumns.RELATIVE_PATH,"DCIM/$RESTORE_FOLDER/")
             put(MediaStore.Images.Media.DATE_TAKEN,f.takenAt);put(MediaStore.MediaColumns.IS_PENDING,1)
         }))
-        var published=false
         try {
-            val actual=resolver.query(uri,arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),null,null,null)?.use {
-                if(it.moveToFirst())it.getString(0) else null
+            if(media.actualName(uri)!=name) {
+                check(media.deleteOwnPending(uri))
+                error("Output name collision")
             }
-            check(actual==name) {"Output name collision"}
-            checkNotNull(resolver.openOutputStream(uri,"w")).use {check(verifyZip(zip,p.entry,it)==p.sha)}
+            media.writeSynced(uri) {check(verifyZip(zip,p.entry,it)==p.sha)}
             check(matches(uri,p))
-            check(resolver.update(uri,ContentValues().apply {put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)==1)
-            published=true
+            media.publish(uri)
             return uri
-        } finally {
-            if(!published)runCatching {resolver.delete(uri,null,null)}
+        } catch(e:Exception) {
+            // Leave valid pending files for same-backup retry, never delete
+            // a JPEG that may already have been published.
+            Log.w("GcRoll","restore publication interrupted",e)
+            throw e
         }
     }
 

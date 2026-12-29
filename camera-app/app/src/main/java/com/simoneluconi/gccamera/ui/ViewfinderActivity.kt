@@ -71,6 +71,7 @@ import com.simoneluconi.gccamera.settings.SettingsActivity
 import com.simoneluconi.gccamera.storage.CaptureTags
 import com.simoneluconi.gccamera.storage.FilmRoll
 import com.simoneluconi.gccamera.storage.RollStore
+import com.simoneluconi.gccamera.storage.RollSafetyPolicy
 import com.simoneluconi.gccamera.storage.RollExport
 import com.simoneluconi.gccamera.storage.RollBackup
 import com.simoneluconi.gccamera.storage.RollCapture
@@ -111,6 +112,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private val lab by lazy { FilmLab(applicationContext) }
     private var activeRoll: FilmRoll?=null
     private var captureRoll: FilmRoll?=null
+    private var captureRollTarget: StorageTarget.Target?=null
+    private var captureRollFolder:String?=null
     private var rollRequested=false
     private var rollError=false
     private var labProgress=""
@@ -393,6 +396,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             refreshStorage()
             // Another card, or none: the button must not show the old card's photo
             if (target?.volumeName != old) findLastShot()
+            if(activeRoll?.pending==true && !writer.labBusy() && !captureHold && !rollRequested)recoverRoll()
         }
         refreshStorage()
         // Every time: the gallery may have trashed or deleted the last shot meanwhile
@@ -568,6 +572,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (!captureHold) return
         captureHold = false
         captureRoll=null
+        captureRollTarget=null;captureRollFolder=null
         rollRequested=false
         SaveService.end()
         refreshFilmSaving()
@@ -667,6 +672,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if (writer.filmBusy()) {
             Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
         } else {
+            if(roll!=null) {
+                val dest=storage.current(prefs.saveToInternal)
+                val needed=RollSafetyPolicy.requiredCaptureBytes(prefs.averageShotBytes,FilmLab.SPACE_RESERVE)
+                if(dest==null || (dest.freeBytes() ?: 0L)<needed) {
+                    rollToast("Not enough space for a negative on selected storage");return
+                }
+                captureRollTarget=dest;captureRollFolder=prefs.folderName
+            } else {captureRollTarget=null;captureRollFolder=null}
             rollRequested=true
             controller.capture(shot.filmLook,roll!=null)
         }
@@ -674,6 +687,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onFilmCaptureNotReady() {
         rollRequested=false
+        if(!captureHold){captureRollTarget=null;captureRollFolder=null}
         if (!halfPressed) overlay.af = Af.NONE
         Toast.makeText(this, R.string.toast_film_not_ready, Toast.LENGTH_SHORT).show()
     }
@@ -783,11 +797,28 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(activeRoll!=null) {hideReview();clearLastShot()}
         else if(hadRoll && !rollError) setShot(shot.copy(raw=prefs.raw,drive=prefs.loadShot().drive))
     }
-    private fun recoverRoll() {
-        writer.runLab({lab.recoverActive()}) {ok ->
-            if(!ok) rollToast("Roll recovery needs the original storage card")
-            if(resumed) {refreshActiveRoll();refreshRollCounter();refreshFormat()}
+    private fun recoverRoll(resolveBlocked:Boolean=false) {
+        if(writer.labBusy())return
+        var result:FilmLab.RecoveryResult?=null
+        var failure:String?=null
+        writer.runLab({
+            try {result=if(resolveBlocked)lab.resolveBlockedCapture() else lab.recoverActive()} catch(e:Exception){failure=e.message?.take(90);throw e}
+        }) {ok ->
+            if(!ok) rollToast("Recovery stopped: ${failure ?: "check original storage"}")
+            else result?.let {
+                if(it.recovered>0 || it.released>0)rollToast("Recovered ${it.recovered}; released ${it.released} incomplete slots")
+            }
+            if(resumed) {refreshActiveRoll();refreshRollCounter();refreshFormat();refreshStorage()}
         }
+    }
+    private fun confirmResolveBlocked() {
+        if(!rollAvailable())return
+        val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+            .setTitle("Resolve blocked exposure?")
+            .setMessage("Try normal recovery first. If the final file is invalid, keep its bytes in a quarantined .failed file on the original storage and release the exposure only if no complete copy survives. No existing committed photograph is deleted.")
+            .setPositiveButton("Resolve") {_,_->main.post{if(rollAvailable())recoverRoll(true)}}
+            .setNegativeButton(android.R.string.cancel,null).create()
+        rollDialog(dialog)
     }
     private fun advanceFilm() {
         if(!rollAvailable()) {rollToast("Wait for the negative to save");return}
@@ -829,7 +860,10 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val choices=mutableListOf<Pair<String,()->Unit>>()
         if(roll==null) choices.add("Load 36-exposure film" to {loadRoll()})
         else {
-            if(roll.pending) choices.add("Recover interrupted save" to {recoverRoll()})
+            if(roll.pending) {
+                choices.add("Recover interrupted save" to {recoverRoll()})
+                choices.add("Resolve blocked exposure" to {confirmResolveBlocked()})
+            }
             if(roll.needsAdvance) choices.add("Advance film" to {advanceFilm()})
             choices.add("Finish roll • ${roll.count}/36" to {
                 runCatching {check(rollStore.finish(roll.id))}.onSuccess {
@@ -840,6 +874,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         choices.add("Film lab / archive" to {showRollArchive()})
         choices.add("Restore roll backup" to {pickRollBackup()})
+        choices.add("Check storage" to {showRollDiagnostics(null)})
+        if(roll!=null)choices.add("Check loaded roll" to {showRollDiagnostics(roll.id)})
         if(roll==null) choices.add("Back to film shelf" to {showFilmLibrary()})
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
             .setTitle(roll?.let {"${it.name} · ${it.loadedFilm}"+if(it.dateImprint)" · DATE" else ""} ?: "Film lab")
@@ -896,6 +932,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             }
         })
         if(r.count>0)choices.add("Back up roll ZIP" to {exportRoll(id,false)})
+        choices.add("Check roll files" to {showRollDiagnostics(id)})
         choices.add("Back to archive" to {showRollArchive()})
         val dialog=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
             .setTitle("${r.name} · ${r.loadedFilm}")
@@ -943,6 +980,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             },if(sheet)ROLL_SHEET_EXPORT else ROLL_ARCHIVE_EXPORT)
         } catch(_:ActivityNotFoundException) {
             pendingRollExport=null;rollToast("No file picker available")
+        }
+    }
+    private fun showRollDiagnostics(id:String?) {
+        if(!rollAvailable())return
+        val volume=if(id==null)storage.current(prefs.saveToInternal)?.volumeName else null
+        if(id==null && volume==null){rollToast("Select available storage first");return}
+        var report:String?=null
+        writer.runLab({report=if(id!=null)lab.inspectRoll(id) else lab.inspectStorage(checkNotNull(volume))}) {ok->
+            if(!ok)rollToast("Storage check stopped; check the original card")
+            else if(rollAvailable()) {
+                val d=android.app.AlertDialog.Builder(this,R.style.Theme_GcCamera_FilmDialog)
+                    .setTitle(if(id==null)"Storage check" else "Roll file check")
+                    .setMessage(report)
+                    .setPositiveButton("Close",null).create()
+                rollDialog(d)
+            }
         }
     }
     private fun pickRollBackup() {
@@ -1930,7 +1983,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun save(jpeg: ByteArray, raw: ByteArray?, info: ShotInfo, frame: FrameInfo) {
         val app = applicationContext  // the activity may be gone by the time the save ends
-        val t = target ?: run {
+        val t = (if(captureRoll!=null)captureRollTarget else target) ?: run {
             Toast.makeText(app, R.string.toast_save_failed, Toast.LENGTH_SHORT).show()
             raw?.let(controller::recycleRaw)
             return
@@ -1985,13 +2038,16 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         if(stamp!=null) {
             raw?.let(controller::recycleRaw)
-            val folder=prefs.folderName
+            val folder=checkNotNull(captureRollFolder)
             writer.runLab({
                 check(frame.count==1 && frame.film?.look==lockedLook(checkNotNull(roll)))
                 lab.capture(t,folder,jpeg,meta,stamp)
             }) { ok ->
                 if(!ok) rollToast("Negative save failed; frame not confirmed")
-                if(resumed) {refreshActiveRoll(); refreshRollCounter(); refreshStorage(); refreshFormat()}
+                if(resumed) {
+                    refreshActiveRoll(); refreshRollCounter(); refreshStorage(); refreshFormat()
+                    if(!ok && activeRoll?.pending==true)recoverRoll()
+                }
             }
             return
         }

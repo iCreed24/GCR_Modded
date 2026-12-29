@@ -82,6 +82,22 @@ class RollSchema(unittest.TestCase):
                 self.frame("failed",2,"r2",1)
         self.assertEqual((0,),self.db.execute("SELECT count(*) FROM rolls WHERE id='failed'").fetchone())
         self.assertEqual((0,),self.db.execute("SELECT count(*) FROM frames WHERE id='unique'").fetchone())
+    def test_recovery_commit_accounts_one_frame_only(self):
+        self.roll("r1")
+        for i in range(1,36):self.frame("r1",i,str(i),1)
+        self.frame("r1",36,"last")
+        self.db.commit()
+        self.assertEqual(35,self.db.execute("SELECT count(*) FROM frames WHERE committed=1").fetchone()[0])
+        # Durable file recovery can set the prepared byte count before committing.
+        with self.db:
+            self.db.execute("UPDATE frames SET bytes=100 WHERE id='last' AND committed=0")
+        self.assertEqual(35,self.db.execute("SELECT count(*) FROM frames WHERE committed=1").fetchone()[0])
+        with self.db:
+            self.db.execute("UPDATE frames SET committed=1 WHERE id='last' AND committed=0")
+            self.db.execute("UPDATE rolls SET active_key=NULL,finished_at=2,needs_advance=0 WHERE id='r1'")
+        self.assertEqual(36,self.db.execute("SELECT count(*) FROM frames WHERE committed=1").fetchone()[0])
+        self.assertEqual(0,self.db.execute("UPDATE frames SET committed=1 WHERE id='last' AND committed=0").rowcount)
+        self.assertEqual((None,2,0),self.db.execute("SELECT active_key,finished_at,needs_advance FROM rolls").fetchone())
     def tearDown(self):
         self.db.close()
 if __name__ == "__main__":

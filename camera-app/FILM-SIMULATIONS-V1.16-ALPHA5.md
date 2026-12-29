@@ -1,0 +1,22 @@
+# v1.16-alpha5 — roll storage and interruption reliability
+
+Version 0.1.0-films-v1.16-alpha5, code 24. SQLite schema remains v2; no firmware changes.
+
+- Before a roll exposure, check selected mounted storage and a conservative free-space estimate (8 MiB reserve plus at least 8 MiB for the negative). Snapshot destination and folder at shutter request. No silent SD-to-internal fallback or writing to a different inserted card. Check actual JPEG size/free space again on the worker; a failed save does not consume an exposure.
+- Keep pending frame reservation and any bytes after a write/index failure. Recover a complete matching final JPEG or temp, including a crash before the prepared byte count was recorded. Sync files and attempt directory sync before SQLite commit. An inaccessible original card/directory blocks recovery; retry after reinserting the same card.
+- Incomplete temp files are renamed to .failed quarantine, not deleted. An invalid final file blocks automatic recovery; **Resolve blocked exposure** confirms quarantine and then tries any remaining valid temp. Only an absent/incomplete exposure releases its reserved slot. The original roll/capture IDs and manual-advance state remain intact.
+- On development/restore, use exact stable-name lookup across accessible mounted media including pending entries. Reuse verified visible JPEGs; publish a valid own pending JPEG; retry an invalid own pending output only if the source negative/backup exists and verifies. Never remove an already published JPEG, even after an ambiguous publication failure. Verify before publishing and sync file writes. Conflicts stop rather than overwriting.
+- Development also checks free space before and after render. If the card is removed during a write, retry after reinsertion; already committed outputs are kept. Deletion of retained negatives still requires all outputs verified and rechecks the mounted directory before marking a negative discarded.
+- **Check storage** reports free space, temporary/quarantined files, unindexed JPEGs and a few example paths on selected storage. **Check loaded roll / Check roll files** reports verified negatives and JPEGs, missing/invalid files and queued frames. These diagnostics never delete photographs; they check header identity, exact recorded size and end marker, not complete image decode. Orphaned originals can remain after an interrupted restore; retry the same ZIP on the same volume, or copy files for inspection.
+
+## Important limits
+A JPEG that has not reached persistent storage at the time of a crash or card removal may still be lost; recovery cannot recreate absent bytes. Directory sync is best effort on Android FUSE; actual power-loss behavior is device-specific. Space estimates are conservative, not reservations. A missing already-published JPEG is flagged rather than automatically regenerated. Stable-name matching cannot detect media hidden by Android permissions or renamed off-app. No automatic orphan cleanup or cross-volume migration. Do not clear/uninstall app data or downgrade.
+
+## Acceptance tests (use disposable rolls)
+1. Build/update in place with the same key. Confirm existing roll archive remains readable. Shoot a manual and automatic roll. Test 35/36 -> 36/36 once, no duplicate frame. Check date imprint and normal digital capture.
+2. Simulate low space with a spare card, not the only copy of real photos. Verify shutter refuses when below threshold, and remove test filler files. Reinsert card after stopping camera; pending capture cannot silently consume exposure or switch volume.
+3. Interrupt a disposable save or development, then reopen or reinsert the same SD. Check recovery and exact roll counts; inspect pending output and verify no duplicate JPEG. Test the quarantine confirmation only with disposable files.
+4. Restore a disposable backup on separate test storage; interrupt and retry the same ZIP on same volume. Check storage / roll diagnostics before and after. Do not delete genuine photographs.
+5. Verify full-resolution developed JPEGs and backups on PC. Report GcRoll/GcFilm/GcCamera/AndroidRuntime logs if an error occurs.
+
+Host tests: 16 assertions of the exact Java safety decision rules used by the app, 5 SQLite schema/transaction tests, 5 film-model tests, staged diff check. Kotlin/Android APK build, MediaStore and SD fault injection not executed here. Next: consolidated device acceptance then analog SLR interface polish.

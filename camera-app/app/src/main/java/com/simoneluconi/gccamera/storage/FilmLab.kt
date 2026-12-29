@@ -1,6 +1,5 @@
 package com.simoneluconi.gccamera.storage
 
-import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -17,6 +16,7 @@ import java.io.FileOutputStream
 class FilmLab(private val context:Context) {
     private val store=RollStore.get(context)
     private val resolver=context.contentResolver
+    private val media=RollMedia(context)
     private val sm=context.getSystemService(StorageManager::class.java)
     internal fun root(volume:String):File {
         val dir=context.getExternalFilesDirs(null).filterNotNull().firstOrNull {
@@ -33,9 +33,25 @@ class FilmLab(private val context:Context) {
     private fun hasEnd(file:File):Boolean = java.io.RandomAccessFile(file,"r").use {
         if(it.length()<4) false else {it.seek(it.length()-2); it.readUnsignedShort()==0xffd9}
     }
-    private fun validNegative(frame:RollFrame,file:File):Boolean =
-        file.isFile && file.length()==frame.bytes && frame.bytes in 4..MAX &&
-            hasEnd(file) && file.inputStream().buffered().use { JpegMeta.matchesRoll(it,frame.id,false) }
+    private fun candidateBytes(frame:RollFrame,file:File):Long {
+        if(!file.isFile)return 0
+        val size=file.length()
+        if(size !in 4..MAX || (frame.bytes>0 && frame.bytes!=size) || !hasEnd(file))return 0
+        val matches=try {
+            file.inputStream().buffered().use { JpegMeta.matchesRoll(it,frame.id,false,rollId=frame.rollId) }
+        } catch(_:IllegalArgumentException) {false} catch(_:java.io.EOFException) {false}
+        return if(matches)size else 0
+    }
+    private fun validNegative(frame:RollFrame,file:File)=frame.bytes>0 && candidateBytes(frame,file)==frame.bytes
+    private fun accessibleDirectory(frame:RollFrame,file:File):Set<String> {
+        // Revalidate the mounted volume and the exact parent directory before
+        // interpreting a missing file as absent (not an ejected SD card).
+        check(negative(frame).canonicalPath==file.canonicalPath)
+        return checkNotNull(file.parentFile?.list()) {"Original negative directory unavailable"}.toSet()
+    }
+    private fun requireSpace(volume:String,bytes:Long) {
+        check(root(volume).usableSpace>=bytes+SPACE_RESERVE) {"Insufficient space on original storage"}
+    }
 
     /** Reserve -> write/sync temp -> record expected length -> atomic rename -> commit.
      * A crash after rename is recovered; an incomplete temp never consumes a frame. */
@@ -44,7 +60,7 @@ class FilmLab(private val context:Context) {
         val file=File(dir,"${c.captureId}.jpg")
         val part=File(dir,"${c.captureId}.part")
         check(!file.exists() && !part.exists() && jpeg.size in 4..MAX.toInt())
-        check(dir.usableSpace>jpeg.size.toLong()+1024*1024)
+        requireSpace(target.volumeName,jpeg.size.toLong()+1024*1024)
         val selection=meta.capture.film
         store.reserve(c,file.path,target.volumeName,folder,meta.takenAt,selection?.profile?.software ?: 0,
             selection?.recipe?.encode(),meta.capture.jpegQuality)
@@ -53,35 +69,84 @@ class FilmLab(private val context:Context) {
             FileOutputStream(part).use { out -> JpegMeta.write(out,jpeg,meta,null); out.fd.sync() }
             check(hasEnd(part))
             store.prepared(c.captureId,part.length())
-            check(part.renameTo(file))
+            check(!file.exists() && part.renameTo(file))
+            syncDirectory(dir)
             val frame=store.frames(c.rollId).first {it.id==c.captureId}
             check(validNegative(frame,file))
             store.commit(frame)
             Log.i("GcRoll","negative frame=${frame.number} bytes=${frame.bytes}")
         } catch(e:Exception) {
-            // Do not remove a final file if indexing failed. Recover it on next launch.
-            if(!file.exists() && dir.isDirectory && (!part.exists() || part.delete()))
-                store.abortPending(c.captureId)
+            // Keep both the reservation and any bytes. Even a fully synced
+            // temp can exist before prepared() commits. Recovery decides.
+            Log.w("GcRoll","negative save interrupted; reservation retained",e)
             throw e
         }
     }
-    fun recoverActive() {
-        val roll=store.active() ?: return
+    data class RecoveryResult(val recovered:Int,val released:Int,val quarantined:Int)
+    fun recoverActive():RecoveryResult {
+        val roll=store.active() ?: return RecoveryResult(0,0,0)
+        var recovered=0;var released=0;var quarantined=0
         for(frame in store.frames(roll.id).filterNot {it.committed}) {
             val file=negative(frame)
-            if(file.exists()) {
-                check(validNegative(frame,file))
-                store.commit(frame)
-            } else {
-                val part=File(file.parentFile,"${frame.id}.part")
-                if(part.exists() && frame.bytes>0 && validNegative(frame,part)) {
-                    check(part.renameTo(file)); store.commit(frame)
-                } else {
-                    check(!part.exists() || part.delete())
-                    store.abortPending(frame.id)
+            val part=File(file.parentFile,"${frame.id}.part")
+            val names=accessibleDirectory(frame,file)
+            val finalSize=if(file.name in names)candidateBytes(frame,file) else 0L
+            // Do not read a second candidate when the final name already exists.
+            val partSize=if(file.name !in names && part.name in names)candidateBytes(frame,part) else 0L
+            fun status(present:Boolean,size:Long)=when {
+                !present->RollSafetyPolicy.Candidate.ABSENT
+                size>0->RollSafetyPolicy.Candidate.COMPLETE
+                else->RollSafetyPolicy.Candidate.INVALID
+            }
+            when(RollSafetyPolicy.recovery(true,status(file.name in names,finalSize),status(part.name in names,partSize))) {
+                RollSafetyPolicy.Recovery.COMMIT_FINAL -> {
+                    if(frame.bytes==0L)store.prepared(frame.id,finalSize)
+                    store.commit(frame.copy(bytes=finalSize));recovered++
                 }
+                RollSafetyPolicy.Recovery.PROMOTE_PART -> {
+                    if(frame.bytes==0L)store.prepared(frame.id,partSize)
+                    check(file.name !in accessibleDirectory(frame,file) && part.renameTo(file))
+                    syncDirectory(file.parentFile!!)
+                    check(validNegative(frame.copy(bytes=partSize),file))
+                    store.commit(frame.copy(bytes=partSize));recovered++
+                }
+                RollSafetyPolicy.Recovery.QUARANTINE_PART -> {
+                    val again=accessibleDirectory(frame,file)
+                    check(part.name in again && file.name !in again)
+                    quarantine(frame,part)
+                    store.abortPending(frame.id);released++;quarantined++
+                }
+                RollSafetyPolicy.Recovery.RELEASE_EMPTY -> {
+                    val again=accessibleDirectory(frame,file)
+                    check(file.name !in again && part.name !in again)
+                    store.abortPending(frame.id);released++
+                }
+                RollSafetyPolicy.Recovery.BLOCK -> error("Pending final negative needs inspection; preserved")
             }
         }
+        Log.i("GcRoll","recovery recovered=$recovered released=$released quarantined=$quarantined")
+        return RecoveryResult(recovered,released,quarantined)
+    }
+    private fun quarantine(frame:RollFrame,file:File) {
+        val dest=File(file.parentFile,"${frame.id}.${java.util.UUID.randomUUID()}.failed")
+        check(!dest.exists() && file.renameTo(dest))
+        syncDirectory(dest.parentFile!!)
+        Log.w("GcRoll","quarantined incomplete capture ${frame.id}; bytes retained")
+    }
+    /** Explicit user-authorized resolution of an invalid final file.
+     * A valid final is never moved; a valid temp will still be recovered. */
+    fun resolveBlockedCapture():RecoveryResult {
+        val roll=store.active() ?: return RecoveryResult(0,0,0)
+        var moved=0
+        for(f in store.frames(roll.id).filterNot{it.committed}) {
+            val file=negative(f)
+            if(file.name in accessibleDirectory(f,file) && candidateBytes(f,file)==0L) {
+                check(file.name in accessibleDirectory(f,file))
+                quarantine(f,file);moved++
+            }
+        }
+        val result=recoverActive()
+        return result.copy(quarantined=result.quarantined+moved)
     }
     private fun verified(uri:Uri,frame:RollFrame):Long {
         val size=resolver.openFileDescriptor(uri,"r")?.use { p ->
@@ -93,17 +158,11 @@ class FilmLab(private val context:Context) {
             }
             n
         } ?: return 0
-        if(resolver.openInputStream(uri)?.buffered()?.use { JpegMeta.matchesRoll(it,frame.id,true,frame.imprintDate) }!=true) return 0
+        val match=try {resolver.openInputStream(uri)?.buffered()?.use {
+            JpegMeta.matchesRoll(it,frame.id,true,frame.imprintDate,frame.rollId)
+        }} catch(_:IllegalArgumentException) {false} catch(_:java.io.EOFException) {false}
+        if(match!=true)return 0
         return size
-    }
-    private fun outputName(f:RollFrame)="GC_ROLL_${f.rollId.replace("-","")}_${"%02d".format(java.util.Locale.US,f.number)}.jpg"
-    private fun existing(f:RollFrame):Uri? {
-        val collection=MediaStore.Images.Media.getContentUri(f.volume)
-        return resolver.query(collection,arrayOf(MediaStore.Images.Media._ID),
-            "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
-            arrayOf(outputName(f),"DCIM/${f.folder}/",context.packageName),null)?.use {
-            if(it.moveToFirst()) ContentUris.withAppendedId(collection,it.getLong(0)) else null
-        }
     }
     /** Stable output identity repairs a crash after publish and before DB commit. */
     fun develop(id:String,paused:()->Boolean,progress:(Int,Int)->Unit) {
@@ -117,39 +176,52 @@ class FilmLab(private val context:Context) {
                 progress(f.number,frames.size)
                 continue
             }
-            val previous=existing(f)
+            val candidates=media.find(media.name(f))
+            check(candidates.size<=1) {"Ambiguous existing developed JPEG"}
+            val previous=candidates.firstOrNull()
             if(previous!=null) {
-                val size=verified(previous,f); check(size>0) {"Existing output does not match capture"}
-                store.markDeveloped(f.id,previous.toString(),size)
-                progress(f.number,frames.size)
-                continue
+                val size=try {verified(previous.uri,f)} catch(_:java.io.FileNotFoundException) {0L}
+                val ownedPath=previous.owner==context.packageName && previous.path=="DCIM/${f.folder}/"
+                val sourceVerified=if(previous.pending && ownedPath && size<=0)validNegative(f,negative(f)) else false
+                when(RollSafetyPolicy.publication(previous.pending,ownedPath,size>0,sourceVerified)) {
+                    RollSafetyPolicy.Publication.ADOPT,RollSafetyPolicy.Publication.PUBLISH_PENDING -> {
+                        if(previous.pending)media.publish(previous.uri)
+                        store.markDeveloped(f.id,previous.uri.toString(),size)
+                        progress(f.number,frames.size)
+                        continue
+                    }
+                    RollSafetyPolicy.Publication.RETRY_PENDING -> check(media.deleteOwnPending(previous.uri)) {"Cannot clear interrupted unpublished output"}
+                    RollSafetyPolicy.Publication.BLOCK -> error("Existing output differs or source unavailable; preserved")
+                }
             }
             val file=negative(f)
             check(validNegative(f,file))
+            requireSpace(f.volume,maxOf(f.bytes,8L*1024*1024))
             val original=file.readBytes()
             val orientation=if(f.imprintDate==null) 1 else androidx.exifinterface.media.ExifInterface(
                 java.io.ByteArrayInputStream(original)).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,1)
             val graded=if(f.style==0 && f.imprintDate==null) original else NativeFilm.jpeg(original,f.style,
                 if(f.style==5) FilmRecipe.decode(f.recipe).also {check(it.encode()==f.recipe)}.nativeValues() else null,
                 f.quality.coerceIn(1,100),LongArray(7),null,f.imprintDate,orientation) ?: error("Film rendering failed")
+            requireSpace(f.volume,graded.size.toLong()+1024*1024)
             val uri=resolver.insert(MediaStore.Images.Media.getContentUri(f.volume),ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME,outputName(f)); put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+                put(MediaStore.Images.Media.DISPLAY_NAME,media.name(f)); put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/${f.folder}/"); put(MediaStore.Images.Media.DATE_TAKEN,f.takenAt)
                 put(MediaStore.Images.Media.IS_PENDING,1)
             }) ?: error("MediaStore insert failed")
-            var published=false
             try {
-                val name=resolver.query(uri,arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),null,null,null)?.use {
-                    if(it.moveToFirst())it.getString(0) else null
+                if(media.actualName(uri)!=media.name(f)) {
+                    check(media.deleteOwnPending(uri))
+                    error("Output name collision")
                 }
-                check(name==outputName(f)) {"Output name collision"}
-                resolver.openOutputStream(uri,"w")!!.use {JpegMeta.writeDeveloped(it,original,graded,f.imprintDate)}
-                check(resolver.update(uri,ContentValues().apply {put(MediaStore.Images.Media.IS_PENDING,0)},null,null)==1)
-                published=true
-                val size=verified(uri,f); check(size>0)
+                media.writeSynced(uri) {JpegMeta.writeDeveloped(it,original,graded,f.imprintDate)}
+                val size=verified(uri,f);check(size>0) {"Developed JPEG failed verification"}
+                media.publish(uri)
                 store.markDeveloped(f.id,uri.toString(),size)
             } catch(e:Exception) {
-                if(!published) runCatching {resolver.delete(uri,null,null)}
+                // Keep a complete unpublished JPEG for retry; clear only a
+                // verified invalid, still-owned pending row during next development.
+                Log.w("GcRoll","development interrupted; original retained",e)
                 throw e
             }
             progress(f.number,frames.size)
@@ -163,8 +235,69 @@ class FilmLab(private val context:Context) {
         for(f in frames) check(f.output!=null && verified(Uri.parse(f.output),f)==f.outputBytes)
         for(f in frames.filterNot {it.discarded}) {
             val file=negative(f)
-            if(file.exists()) {check(validNegative(f,file));check(file.delete())}
+            val names=accessibleDirectory(f,file)
+            if(file.name in names) {
+                check(validNegative(f,file))
+                check(file.delete())
+            }
+            check(file.name !in accessibleDirectory(f,file))
             store.markDiscarded(f.id)
+        }
+    }
+    /** No photographs or database rows are modified by these checks. */
+    fun inspectRoll(id:String):String {
+        val roll=checkNotNull(store.get(id));val frames=store.frames(id)
+        var validNeg=0;var discarded=0;var validJpeg=0;var issues=0;var queued=0
+        val details=ArrayList<String>()
+        for(f in frames) {
+            if(!f.committed){details.add("Frame ${f.number}: interrupted save");issues++;continue}
+            if(f.discarded)discarded++ else {
+                val ok=runCatching {validNegative(f,negative(f))}.getOrDefault(false)
+                if(ok)validNeg++ else {issues++;details.add("Frame ${f.number}: negative unavailable or invalid")}
+            }
+            if(f.output==null)queued++ else if(runCatching {verified(Uri.parse(f.output),f)==f.outputBytes}.getOrDefault(false))validJpeg++
+            else {issues++;details.add("Frame ${f.number}: developed JPEG unavailable or invalid")}
+        }
+        return buildString {
+            append("${roll.count}/36 exposures\n")
+            append("$validNeg verified negatives • $discarded discarded\n")
+            append("$validJpeg verified JPEGs • $queued awaiting development\n")
+            append("$issues issue(s)")
+            if(details.isNotEmpty())append("\n\n"+details.take(12).joinToString("\n"))
+            if(details.size>12)append("\n… ${details.size-12} more")
+            append("\n\nHeader, identity, length and end-marker checks; not a full pixel decode.")
+        }
+    }
+    fun inspectStorage(volume:String):String {
+        val dir=root(volume)
+        val folders=checkNotNull(dir.listFiles()) { "Storage unavailable" }
+        var count=0;var unindexed=0;var temporary=0;var failed=0;var truncated=false
+        val examples=ArrayList<String>()
+        for(item in folders.take(256)) {
+            if(item.name==".restore-input.zip"){temporary++;continue}
+            if(!item.isDirectory)continue
+            val files=checkNotNull(item.listFiles()) {"Roll directory unavailable"}
+            if(files.size>128)truncated=true
+            val known=store.frames(item.name).associateBy {it.id}
+            for(f in files.take(128)) {
+                count++
+                when {
+                    f.name.endsWith(".failed")->failed++
+                    f.name.endsWith(".part") || f.name.endsWith(".restore-part")->temporary++
+                    f.name.endsWith(".jpg") && (known[f.name.removeSuffix(".jpg")]?.discarded!=false)->{
+                        unindexed++;if(examples.size<4)examples.add("${item.name}/${f.name}")
+                    }
+                }
+            }
+        }
+        if(folders.size>256)truncated=true
+        return buildString {
+            append("Free space: ${dir.usableSpace/1048576} MiB\n")
+            append("$count files examined\n$unindexed unindexed JPEG(s)\n$temporary temporary file(s)\n$failed quarantined incomplete file(s)")
+            if(truncated)append("\nScan bounded; additional files may exist.")
+            if(examples.isNotEmpty())append("\n\nExamples:\n"+examples.joinToString("\n"))
+            append("\n\nPrivate storage: ${dir.path}")
+            append("\n\nNothing was deleted. Retry interrupted capture or restore using its original volume and backup. Unindexed files may be recoverable; copy them before clearing app data.")
         }
     }
     internal fun backupDeveloped(frame:RollFrame):Uri {
@@ -185,5 +318,15 @@ class FilmLab(private val context:Context) {
         check(store.get(frame.rollId)?.ready==true)
         return backupNegative(frame)
     }
-    companion object {private const val MAX=32L*1024*1024}
+    companion object {
+        private const val MAX=32L*1024*1024
+        const val SPACE_RESERVE=8L*1024*1024
+        /** Directory fsync can be unsupported on Android FUSE/removable filesystems. */
+        internal fun syncDirectory(dir:File) {
+            try {
+                val fd=android.system.Os.open(dir.path,android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_DIRECTORY,0)
+                try {android.system.Os.fsync(fd)} finally {android.system.Os.close(fd)}
+            } catch(e:Exception) {Log.w("GcRoll","Directory sync not supported: ${e.message}")}
+        }
+    }
 }

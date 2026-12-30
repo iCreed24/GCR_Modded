@@ -4,7 +4,9 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
-[RC2](FILM-SIMULATIONS-V1.16-RC2.md) changes the Films launcher artwork. The camera and Film Lab follow the alpha15 implementation. The source declares version `0.1.0-films-v1.16-rc2`, code `37`. The experimental Gold print curve runs on a computer only. You can keep shooting with your current build while evaluating it.
+[RC3](FILM-SIMULATIONS-V1.16-RC3.md) adds 14 optional GC Print variants. Look for version `0.1.0-films-v1.16-rc3`, code `38`. All 79 original tables retain their original IDs and bytes.
+
+With no roll loaded, open **Stocks → Find** and search **Gold 200**. Select **Kodak Gold 200 GC Print → Info**. The original appears as A and the trial as B unless you have another stock pinned. To clear a pin, choose **Reset A** and reopen Info. **Resample** refreshes the pair. Selecting a stock changes the active digital look. Select the original again to switch back.
 
 ## Build or update on Windows
 
@@ -27,7 +29,7 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
-The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 37 and the RC2 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 38 and the RC3 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting
 
@@ -80,6 +82,6 @@ Open the film cartridge. With no roll loaded, tap **Rolls**. With a roll loaded,
 
 ## What has been verified
 
-Alpha14 UI was approved by the GC2 owner. Alpha15 device evidence showed five ordinary JPEGs, five retained negatives, and all five developed JPEGs committed; camera disconnect/reconnect and preview restart observed. Development averaged 4.08 s/frame in that session, not a guarantee. RC2 has passed host checks. Android compilation, the Windows install helper and the launcher appearance on the GC2 still need confirmation. A five-frame backup passed offline integrity checks. A complete 36-frame test, interrupted/retried development, long-session battery/memory comparisons and a full on-device restore remain open. Thermal service returned 0 but HAL was not ready; thermal status cannot establish safe operating temperature. No firmware flash, ROM integration, security certification or public distribution implied.
+Alpha14 UI was approved by the GC2 owner. Alpha15 device evidence showed five ordinary JPEGs, five retained negatives, and all five developed JPEGs committed; camera disconnect/reconnect and preview restart observed. Development averaged 4.08 s/frame in that session, not a guarantee. RC3 passed host core and asset checks. Android compilation, the Windows install helper and the launcher appearance on the GC2 still need confirmation. A five-frame backup passed offline integrity checks. A complete 36-frame test, interrupted/retried development, long-session battery/memory comparisons and a full on-device restore remain open. Thermal service returned 0 but HAL was not ready; thermal status cannot establish safe operating temperature. No firmware flash, ROM integration, security certification or public distribution implied.
 
 With exactly one authorized camera connected, run `.\tools\gc2-stability-snapshot.ps1 -Phase after_test` and review the output before sharing. The snapshot script defaults to the standard SDK path and accepts `-Adb`. It checks the number of authorized devices only, so confirm the model yourself. See [alpha15 checklist](FILM-SIMULATIONS-V1.16-ALPHA15.md), [attribution and release inventory](GC-CAMERA-FILMS-RELEASE-INVENTORY.md), and [calibration sample guide](GC2-COLOR-CALIBRATION-SAMPLES.md).

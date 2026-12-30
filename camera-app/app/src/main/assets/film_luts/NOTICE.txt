@@ -41,3 +41,7 @@ encoding, trilinear resampling 33³ to 13³, RGB8 quantization and Base64
 packaging. All derived table bytes remain CC BY-SA 4.0. See unchanged
 SPEKTRAFILM_LICENSE.txt, upstream M-Film changelog and GC changelog.
 Separate from camera code; not actual sensor or emulsion calibration.
+
+GC Print trial bases 84–97 derive from bases 70–83 above, in the same order.
+Attribution and CC BY-SA 4.0 terms for those spectral tables also apply to
+these print tables. See SPEKTRAFILM_GC_CHANGELOG.txt for modifications.

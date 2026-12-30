@@ -19,12 +19,12 @@ class ModelTests(unittest.TestCase):
             if row[3]=="bw":
                 self.assertTrue(all(table[i]==table[i+1]==table[i+2] for i in range(0,len(table),3)))
         self.assertEqual(len(set(tables)),6)
-        self.assertEqual(len(rows),79)
-        self.assertEqual(pack.asset_names(rows)[-5:],["stocks-59-63.b64","stocks-64-69.b64","stocks-70-75.b64","stocks-76-81.b64","stocks-82-83.b64"])
+        self.assertEqual(len(rows),93)
+        self.assertEqual(pack.asset_names(rows[:79])[-5:],["stocks-59-63.b64","stocks-64-69.b64","stocks-70-75.b64","stocks-76-81.b64","stocks-82-83.b64"])
 
     def test_packed_spectral_tables_match_manifest(self):
         import base64
-        rows=pack.manifest()[65:]
+        rows=pack.manifest()[65:79]
         self.assertEqual(len(rows),14)
         data=b"".join(base64.b64decode((pack.ASSETS/name).read_bytes()) for name in pack.asset_names(rows))
         self.assertEqual(len(data),14*pack.BYTES)

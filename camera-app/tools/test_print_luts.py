@@ -32,7 +32,7 @@ class PrintLutTests(unittest.TestCase):
         cls.gold = cls.catalog["gold200"][1]
 
     def test_catalog_identity_and_count(self):
-        self.assertEqual(len(self.catalog), 79)
+        self.assertEqual(len(self.catalog), 93)
         self.assertEqual(hashlib.sha256(self.gold.tobytes()).hexdigest(),
                          "d1fce1cb9e2310eab7064b13f06cc900832b084b609f65b58be4d49250bb47c9")
 
@@ -103,6 +103,21 @@ class PrintLutTests(unittest.TestCase):
             write("modified")
             with self.assertRaisesRegex(ValueError, "unmodified Gold"):
                 audit.evaluate_gold_roll(path)
+
+    def test_print_assets_are_append_only(self):
+        tables = list(self.catalog.values())
+        original = b"".join(t.tobytes() for _, t in tables[:79])
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         "5c03a94949eff484dfa3015a0e2d15e88b9b19ddc6f5214481bbb8ccff5c1397")
+        for i, (row, table) in enumerate(tables[79:]):
+            src, before = tables[65+i]
+            self.assertEqual(row[1], src[1] + "print")
+            self.assertEqual(row[4], "print:" + src[1])
+            np.testing.assert_array_equal(table, audit.prototype(before))
+            self.assertEqual(audit.diagnostics(table)["neutral_luma_reversals_gt_1"], 0)
+            self.assertLessEqual(table.max(), 247)
+        self.assertEqual(self.catalog["gold200print"][0][-1],
+                         "3d57f1425636d56e84a20f7add46ddbf89dc8ca8e9d30790cf4ba157c14294a8")
 
     def test_bake_accuracy(self):
         error = audit.interpolation_error(self.gold, audit.prototype(self.gold))

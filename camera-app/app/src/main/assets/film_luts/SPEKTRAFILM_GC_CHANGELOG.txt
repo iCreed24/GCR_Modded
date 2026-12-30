@@ -1,1 +1,6 @@
 Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, licensed CC BY-SA 4.0. Modified by the M-Film project and GC Camera Films. GC adaptation: approximate sRGB inverse transfer to Cineon, trilinear resample 33^3 to 13^3, round to RGB8. No actual sensor calibration or exposure recovery.
+
+RC3 trial, 2026-12-29. GC Camera Films created 14 additional output tables
+(84–97) from the existing spektrafilm adaptations (70–83) by adding a
+bounded luma-dependent RGB offset per knot. See tools/pack_film_luts.py,
+print_table. Source tables retained. Derived tables remain CC BY-SA 4.0.

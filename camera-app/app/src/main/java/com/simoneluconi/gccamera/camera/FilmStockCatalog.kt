@@ -26,7 +26,7 @@ object FilmStockCatalog {
     private fun cross(k:String, name:String, iso:Int, c:Int, s:Int, w:Int, t:Int, sh:Int, hi:Int, g:Int) =
         FilmStock(k,name,iso,StockKind.CROSS,FilmRecipe(0,c,s,w,t,sh,hi,g))
 
-    val all = listOf(
+    private val originals = listOf(
         // base, contrast, saturation, warmth, tint, shadows, highlights, grain
         n("portra160","Kodak Portra 160",160,3,-1,0,1,1,1,-2,1),
         n("portra400","Kodak Portra 400",400,3,-1,0,2,0,1,-1,1),
@@ -121,6 +121,21 @@ object FilmStockCatalog {
         else stock
     }
 
+    // Distinct IDs keep archived recipes and Quick Load references on their original grade.
+    // Hide experimental entries on LUT initialization failure rather than mislabel a fallback.
+    val all: List<FilmStock> = originals.flatMap { stock ->
+        val key = stock.key + "print"
+        val base = FilmLutCatalog.baseFor(key)
+        if (FilmLutCatalog.ready && base != null && FilmLutCatalog.isPrint(base)) {
+            listOf(stock, stock.copy(key = key, name = stock.name + " GC Print",
+                recipe = stock.recipe.copy(base = base)))
+        } else listOf(stock)
+    }
+
     private val byId = all.associateBy { it.id }
+    fun proofReference(stock: FilmStock, pinnedId: String?): FilmStock? =
+        find(pinnedId) ?: if (FilmLutCatalog.isPrint(stock.recipe.base))
+            find(stock.id.removeSuffix("print")) else null
+
     fun find(id: String?) = id?.let(byId::get)
 }

@@ -1,3 +1,5 @@
+> **RC3 update** — The following research describes the earlier offline stage. [RC3](FILM-SIMULATIONS-V1.16-RC3.md) now exposes the exact candidate as base 88 and 13 related trial variants. The audit script now includes all 93 tables. Original grades remain unchanged.
+
 # GC2 print-tone research (host only)
 
 This is an experimental, optional output-rendering study, not sensor or emulsion

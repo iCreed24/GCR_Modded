@@ -35,8 +35,32 @@ def manifest():
     assert all(r[3] in ("neg","slide","xpro","bw","cine") for r in rows)
     return rows
 
+def print_table(raw):
+    # Locked v1 print transform. Equal-channel lift in encoded RGB.
+    # Integer luma and half-up rounding keep regeneration platform independent.
+    anchors = [(0, 0), (14, 0), (32, 6), (60, 14), (110, 14),
+               (160, 20), (204, 24), (255, 0)]
+    out = bytearray()
+    for i in range(0, len(raw), 3):
+        r, g, b = raw[i:i+3]
+        y = 2126*r + 7152*g + 722*b
+        for (x0, a), (x1, b1) in zip(anchors, anchors[1:]):
+            if y <= 10000*x1:
+                span = (x1-x0)*10000
+                lift = a + ((y-10000*x0)*(b1-a) + span//2)//span
+                lift = min(lift, max(0, 247-max(r,g,b)))
+                out.extend((r+lift, g+lift, b+lift))
+                break
+    return bytes(out)
+
+
 def pack_one(root, row, spectral_tables=None, packed=None):
     _, key, _, kind, path, digest = row
+    if path.startswith("print:"):
+        result = print_table(packed[path.removeprefix("print:")])
+        if len(result) != BYTES or hashlib.sha256(result).hexdigest() != digest:
+            raise ValueError("unexpected print checksum: " + key)
+        return result
     if path.startswith("model:"):
         result = bake(path.removeprefix("model:"))
         if hashlib.sha256(result).hexdigest() != digest or len(result) != BYTES:
@@ -96,6 +120,7 @@ def metadata(rows, data):
     mono = [int(r[0]) for r in rows if r[3]=="bw"]
     models = [int(r[0]) for r in rows if r[4].startswith("model:")]
     spectral_bases = [int(r[0]) for r in rows if r[4].startswith("spectral:")]
+    print_bases = [int(r[0]) for r in rows if r[4].startswith("print:")]
     def strings(xs):
         return ",\n        ".join(json.dumps(x,ensure_ascii=False) for x in xs)
     kt = f"""package com.simoneluconi.gccamera.camera
@@ -120,18 +145,22 @@ object FilmLutCatalog {{
     private val monoBases = setOf({", ".join(map(str,mono))})
     private val originalModels = setOf({", ".join(map(str,models))})
     private val spectralModels = setOf({", ".join(map(str,spectral_bases))})
+    private val printModels = setOf({", ".join(map(str,print_bases))})
+    fun isPrint(base: Int) = base in printModels
     @Volatile var ready = true
         internal set
     fun isLut(base: Int) = base in FIRST..LAST
     fun isModel(base: Int) = base in originalModels
     fun isSpectral(base: Int) = base in spectralModels
     fun badge(base: Int) = when {{
+        isPrint(base) -> "GC PRINT"
         isSpectral(base) -> "SPECTRAL"
         isModel(base) -> "MODEL"
         isLut(base) -> "LUT"
         else -> "RECIPE"
     }}
     fun attribution(base: Int) = when {{
+        isPrint(base) -> "GC Print trial · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"
         isModel(base) -> "GC original RGB model · artistic, not calibrated"
         isLut(base) -> "G’MIC LUT · Pat David · CC BY-SA 4.0 · patdavid.net"
@@ -182,11 +211,18 @@ def main():
         prefix=b"".join(base64.b64decode((ASSETS/name).read_bytes()) for name in asset_names(legacy))
         if len(prefix)!=LEGACY_COUNT*BYTES or hashlib.sha256(prefix).hexdigest()!=LEGACY_SHA256:
             raise ValueError("legacy LUT assets do not match v1.11.2")
-        data=prefix+b"".join(pack_one(args.collection,r,spectral_tables,packed) for r in rows[LEGACY_COUNT:])
     else:
         if args.collection is None:
             parser.error("provide the pinned Film-Luts checkout or --existing")
-        data=b"".join(pack_one(args.collection,r,spectral_tables,packed) for r in rows)
+        prefix = b""
+    chunks = [prefix]
+    for row in rows[len(prefix)//BYTES:]:
+        table = pack_one(args.collection, row, spectral_tables, packed)
+        packed[row[1]] = table
+        chunks.append(table)
+    data = b"".join(chunks)
+    if hashlib.sha256(data[:79*BYTES]).hexdigest() != "5c03a94949eff484dfa3015a0e2d15e88b9b19ddc6f5214481bbb8ccff5c1397":
+        raise ValueError("RC2 original stock tables changed")
     outputs=metadata(rows,data)
     offset=0
     for name,count in asset_chunks(rows):

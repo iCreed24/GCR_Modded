@@ -793,12 +793,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun showStockProof(stock:FilmStock) {
         if(!resumed || captureHold || writer.filmBusy() || shot.recipeId!=stock.id || shot.film!=FilmSimulation.CUSTOM) return
+        // Implicit print comparisons are local to this proof. Honor explicit pins.
+        var proofA = FilmStockCatalog.proofReference(stock, stockBrowser.referenceId)
         lateinit var proof:FilmProofDialog
         var serial=0
         fun refresh() {
             val token=++serial
             proof.loading()
-            val reference=FilmStockCatalog.find(stockBrowser.referenceId)?.recipe ?: FilmRecipe()
+            val reference=proofA?.recipe ?: FilmRecipe()
             controller.requestFilmProof(shot.filmLook,reference,stock.recipe) { result ->
                 if(resumed && libraryDialog===proof.dialog && token==serial && shot.recipeId==stock.id)
                     proof.display(result)
@@ -809,8 +811,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             controller.cancelFilmProof()
             proof.dialog.dismiss()
         }
-        proof=FilmProofDialog(this,stock,FilmStockCatalog.find(stockBrowser.referenceId),
-            onReference={ next -> updateStockBrowser(stockBrowser.pinned(next?.id)); refresh() },
+        proof=FilmProofDialog(this,stock,proofA,
+            onReference={ next -> proofA=next; updateStockBrowser(stockBrowser.pinned(next?.id)); refresh() },
             onRefresh={ refresh() },
             onCustomize={ close(); showRecipeEditor(null,stock) },
             onBack={ close(); showFilmLibrary() })

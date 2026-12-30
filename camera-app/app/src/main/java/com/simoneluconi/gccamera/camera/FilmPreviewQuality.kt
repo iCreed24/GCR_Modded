@@ -28,12 +28,14 @@ internal class FilmPreviewQuality {
         streak = 0
     }
 
-    fun step(lut: Boolean, saving: Boolean): Int =
-        if (saving || (lut && reduced)) 3 else 2
+    // A physical half-press spans both AF search and the subsequent focus lock.
+    fun step(lut: Boolean, saving: Boolean, halfHeld: Boolean = false): Int =
+        if (!halfHeld && (saving || (lut && reduced))) 3 else 2
 
     /** True only when the next idle LUT frame changes resolution. */
-    fun observe(lut: Boolean, saving: Boolean, renderMs: Long, now: Long): Boolean {
-        if (!lut || saving) {
+    fun observe(lut: Boolean, saving: Boolean, renderMs: Long, now: Long, halfHeld: Boolean = false): Boolean {
+        // Forced high-resolution samples cannot predict reduced-mode recovery.
+        if (!lut || saving || halfHeld) {
             clearTraining()
             return false
         }

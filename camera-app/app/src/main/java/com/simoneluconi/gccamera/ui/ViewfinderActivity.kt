@@ -182,6 +182,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var cameraError: String? = null
     private var reopenTried = false
     private var halfPressed = false
+        set(value) {
+            if (field == value) return
+            field = value
+            controller.setPreviewHalfPress(value)
+        }
     /** Below LOW_BATTERY_PCT the camera is released and stays closed until BATTERY_OK_PCT. */
     private var batteryLow = false
     /** The zoom lever's closed contacts: scan code to direction (docs/CAMERA-APP.md §4). */

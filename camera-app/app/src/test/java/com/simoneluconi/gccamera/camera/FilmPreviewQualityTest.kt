@@ -10,6 +10,28 @@ class FilmPreviewQualityTest {
         return changed
     }
 
+    @Test fun physicalHoldOverridesBothReductionsUntilRelease() {
+        val q = FilmPreviewQuality()
+        assertTrue(window(q, 80, 0))
+        repeat(48) {
+            assertEquals(2, q.step(true, false, true))
+            assertFalse(q.observe(true, false, 12, 8000L + it * 60L, true))
+        }
+        assertEquals(3, q.step(true, false, false))
+        for (lut in listOf(false, true)) {
+            assertEquals(2, q.step(lut, true, true))
+            assertEquals(3, q.step(lut, true, false))
+        }
+        assertFalse(window(q, 20, 12000))
+        assertTrue(window(q, 20, 13000))
+    }
+
+    @Test fun slowFocusRendersDoNotReduceIdleResolution() {
+        val q = FilmPreviewQuality()
+        repeat(32) { assertFalse(q.observe(true, false, 95, it * 100L, true)) }
+        assertEquals(2, q.step(true, false))
+    }
+
     @Test fun spikesDoNotReduceResolution() {
         val q = FilmPreviewQuality()
         repeat(64) {

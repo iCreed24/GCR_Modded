@@ -94,6 +94,18 @@ class CameraController(private val listener: Listener) {
 
     private fun resetPreviewMetrics() = previewMetrics.reset()
 
+    private var halfHeld = false
+    private var logFocusFrame = false
+
+    fun setPreviewHalfPress(held: Boolean) = handler.post {
+        if (halfHeld != held) {
+            halfHeld = held
+            logFocusFrame = held
+            previewQuality.clearTraining()
+            resetPreviewMetrics()
+        }
+    }
+
     fun setFilmSaving(saving: Boolean) = handler.post {
         if (filmSaving != saving) {
             resetPreviewMetrics()
@@ -1155,8 +1167,7 @@ class CameraController(private val listener: Listener) {
             if (style != 0) previewMetrics.analysed(SystemClock.uptimeMillis()-analysisStart)
             lastAnalysisMs = now
         }
-        // 320x240 during saves or a sustained slow LUT preview. JPEG resolution is unaffected.
-        val step = previewQuality.step(lut, filmSaving)
+        val step = previewQuality.step(lut, filmSaving, halfHeld)
         if (style != 0 && previewing()) {
             if (filmFramePending.compareAndSet(false, true)) {
                 val start = SystemClock.uptimeMillis()
@@ -1182,7 +1193,12 @@ class CameraController(private val listener: Listener) {
                     }
                 }
                 previewMetrics.rendered(renderMs,pixels!=null)
-                if (pixels != null && previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis())) {
+                if (pixels != null && logFocusFrame) {
+                    logFocusFrame = false
+                    val adaptiveStep = previewQuality.step(lut, filmSaving)
+                    Log.i("GcFilm", "focusPreview=${PREVIEW_W/step}x${PREVIEW_H/step} adaptiveStep=$adaptiveStep saving=$filmSaving renderMs=$renderMs")
+                }
+                if (pixels != null && previewQuality.observe(lut, filmSaving, renderMs, SystemClock.uptimeMillis(), halfHeld)) {
                     Log.i("GcFilm", "previewQuality=adaptive policy=window16 base=${look.recipe?.base} step=${previewQuality.step(lut, false)} lastRenderMs=$renderMs")
                     resetPreviewMetrics()
                 }
@@ -1190,7 +1206,7 @@ class CameraController(private val listener: Listener) {
         }
         if (style != 0) previewMetrics.finished(SystemClock.uptimeMillis()-now)
         if (style != 0) previewMetrics.take(SystemClock.uptimeMillis())?.let { sample ->
-            Log.i("GcFilm", "preview $sample saving=$filmSaving style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso bufferMode=${if(previewTarget()==2) "double" else "single"} outstanding=${previewBuffers.outstanding} allocated=${previewBuffers.allocated}")
+            Log.i("GcFilm", "preview $sample saving=$filmSaving halfHeld=$halfHeld style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso bufferMode=${if(previewTarget()==2) "double" else "single"} outstanding=${previewBuffers.outstanding} allocated=${previewBuffers.allocated}")
         }
         scheduleFrameReturn(cam,lut,style,now)
     }
@@ -1293,6 +1309,8 @@ class CameraController(private val listener: Listener) {
 
     /** Stops the poll, the frame re-arm and any zoom drive (not a capture in flight). */
     private fun stopLive() {
+        halfHeld = false
+        logFocusFrame = false
         resetPreviewMetrics()
         previewQuality.reset()
         previewLiveTv=null; previewLiveIso=null

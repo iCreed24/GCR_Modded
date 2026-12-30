@@ -1,5 +1,7 @@
 # Galaxy Camera Revived
 
+> **Looking for GC Camera Films on the EK-GC200?** This fork’s [Films app guide](camera-app/GC-CAMERA-FILMS-USER-GUIDE.md) covers the separate Android app on an existing compatible installation. Use the **filmTrial** build. The ROM downloads and flashing instructions below belong to the upstream firmware project. Updating Films requires no firmware flash.
+
 A custom ROM that brings Android 14 (LineageOS 21) to the **Samsung Galaxy Camera** and **Galaxy Camera 2**, the Android cameras with a 21x optical zoom.
 
 | Model | Support |

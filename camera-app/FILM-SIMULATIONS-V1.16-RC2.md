@@ -24,8 +24,9 @@ and existing Python checks passed. Android package compilation and actual GC2
 launcher rendering still require local verification (no Android SDK available
 in the research environment).
 
-Version code 37; filmTrial suffix -films-v1.16-rc2. Same package and signing
+The shared Gradle default version code is 37 for all app variants. The
+filmTrial suffix is `-films-v1.16-rc2`. Same package and signing
 configuration as RC1. No uninstall, clearing app data or firmware update.
-Build/install normally using tools/gc2-build.ps1 -Install if desired. Close
-the app and finish any storage operation first. No need to update tonight
-unless you want to see the icon on the device.
+Finish storage operations and close the app before an update. Follow the
+[Windows update guide](GC-CAMERA-FILMS-USER-GUIDE.md). RC2 adds no
+new film processing features.

@@ -2,19 +2,52 @@
 
 GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived camera app. It runs alongside the original app on the supported LineageOS 21 GC2 firmware; it is an app, not a replacement ROM. The original physical shutter, half-press autofocus, optical zoom and PASM controls remain. The 79 stock/base rendering routes are artistic simulations, not measured emulsion or sensor calibration.
 
-## Install or update a local build
+## Identify your build
 
-Use the project-tested Android Studio setup and the same Windows user/debug signing key used for the existing filmTrial APK. Open the Android Studio project at `camera-app`; configure the SDK if prompted. The pinned source toolchain is AGP 9.4.1, Gradle wrapper 9.8.1, compile SDK 37, NDK 30.0.16248370, CMake 4.1.2, Java source/target 17, armeabi-v7a, Android API 34 minimum. These version pins do not establish byte-for-byte reproducibility. Use the JDK supported by the installed Android Studio/Gradle setup; no new JDK upgrade is needed if alpha15 compiles.
+[RC2](FILM-SIMULATIONS-V1.16-RC2.md) changes the Films launcher artwork. The camera and Film Lab follow the alpha15 implementation. The source declares version `0.1.0-films-v1.16-rc2`, code `37`. The experimental Gold print curve runs on a computer only. You can keep shooting with your current build while evaluating it.
 
-From PowerShell in `camera-app`:
+## Build or update on Windows
+
+Open `camera-app` in Android Studio. Keep the working JDK and original debug signing key for updates. Java source and target are 17. See the [release inventory](GC-CAMERA-FILMS-RELEASE-INVENTORY.md) for SDK, Gradle, CMake and NDK versions. The build uses 32-bit ARM and requires API 34 or later. The device evidence covers the EK-GC200 on GalaxyCameraRevived LineageOS 21. The commands below assume a Git checkout of the fork.
+
+**Before updating**, finish any capture, development, backup or restore and close the app. Save important finished rolls off-camera. Updating can stop the app. Keep the same Windows account and keystore. Uninstalling or clearing data can erase private negatives.
+
+From PowerShell in `camera-app`, check the branch and any local changes.
+
 ```powershell
-git pull --ff-only
-.\tools\gc2-build.ps1
-.\tools\gc2-build.ps1 -Install
+git branch --show-current
+git status --short
 ```
-The first invocation builds only and prints the APK location and SHA-256; the second builds and installs. Normally use just the second when ready. Before installing, finish any capture, development, export or restore, back up important finished rolls and leave the camera app. Installing an update can stop its process. If PowerShell disallows local scripts, inspect the script first and use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\gc2-build.ps1 -Install` for that process only. The helper resolves ADB from the SDK environment or standard Android Studio path, requires one authorized EK-GC200/sf2wifi (or explicit `-Serial`), and uses push then `pm install -r`. Use `-Adb 'C:\actual\platform-tools\adb.exe'` for a nonstandard path. It refuses unknown devices. Do not uninstall or clear data to solve installation failure.
 
-Package: `com.simoneluconi.gccamera.films`; artifact: `app/build/outputs/apk/filmTrial/app-filmTrial.apk`. It uses local debug signing for personal testing. Keep the known-good APK and debug keystore in private storage; do not commit the key. Different signing keys cannot update this installation normally. Old APKs are useful for reference but Android normally refuses downgrades; a safe rollback needs compatible source rebuilt with a higher versionCode and the same key, not a forced downgrade or data reset.
+Expect `gc2/film-simulations`. If the branch differs or you have edits, review them first. On a clean tracking branch, run `git pull --ff-only`. If it fails, stop and resolve the Git error. Then choose one command.
+
+| Goal | PowerShell |
+|---|---|
+| Build only | `.\tools\gc2-build.ps1` |
+| Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
+| Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
+
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 37 and the RC2 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+
+### Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| SDK location missing | Open the project in Android Studio and configure its SDK. Alternatively set `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"` for this PowerShell session if the SDK is there. The helper also accepts `ANDROID_SDK_ROOT` or `camera-app/local.properties` with `sdk.dir`. Keep machine-specific paths out of Git. |
+| PowerShell blocks the helper | Review the script and follow local execution policy. To build without it, run `.\gradlew.bat :app:assembleFilmTrial`. |
+| ADB missing from PATH | The helper checks common SDK paths. To specify a different executable, append `-Adb 'D:\Android\Sdk\platform-tools\adb.exe'` using your actual path. This option locates ADB only. |
+| Unauthorized or wrong camera | Unlock the GC2 and approve USB debugging for your own computer. Check the device list below. The expected model and device are EK-GC200 and sf2wifi. |
+| Streamed install reports splice EINVAL | Use the helper’s push and package-manager method. |
+| Signing mismatch or version downgrade | Stop. Check the original signing key and installed version. Rebuild compatible source with the matching key and a suitable version code. Keep the current installation intact. |
+
+For a standard Android Studio SDK location, these read-only commands work even when ADB is missing from PATH. Replace the path or serial as needed.
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb devices -l
+& $adb -s 'YOUR_SERIAL' shell dumpsys package com.simoneluconi.gccamera.films |
+    Select-String 'versionCode=|versionName='
+```
 
 ## Shoot digitally
 
@@ -28,16 +61,25 @@ Open GC Camera Films, tap the right-side film cartridge to choose a stock, or lo
 4. At 36 exposures the roll is finished automatically. To finish earlier, open the loaded roll and confirm **Finish roll**. The unused exposures are closed. No artificial wait or automatic development is imposed.
 5. In **Film lab / archive**, select the finished roll, then **Develop**. Development processes one photo at a time. The app requests camera release while developing and reopens when the lab finishes or pauses. Tap the film control during development to request **Pause after frame**; return to the roll and develop again to resume. Battery and thermal safeguards are best effort: device thermal HAL may be unavailable. Do not leave the camera running hot or deliberately drain it.
 
-## Archive, backup and storage
+## Back up and restore a roll
 
-- Finished, fully developed rolls support a filmstrip, full-screen image review and a contact sheet. Developed JPEGs are saved in normal MediaStore; original negatives remain in app-specific storage on the selected volume.
-- Use **Back up roll ZIP** for each finished roll before replacing a card, resetting the app or changing software. Store the resulting ZIP separately/off-camera and verify its contents. Backup of an active roll is not implemented; finish it first if necessary. The in-app backup/restore is not a replacement for an independently verified backup.
-- Use roll file/storage checks if a save is interrupted. Recover pending negatives on the original mounted volume. Do not remove the original storage while saving or developing.
-- **Delete retained negatives** is optional and permanent. Only do this after independently confirming finished JPEGs and backup. The app preserves developed JPEGs and roll metadata. Uninstall, clear data and storage failure can destroy app-specific negatives regardless of development state.
-- Android automatic backup is disabled. Keep recipes exported separately if important. Avoid sharing unreviewed diagnostic logs or original JPEGs containing optional location metadata.
+Open the film cartridge. With no roll loaded, tap **Rolls**. With a roll loaded, the cartridge opens **Loaded roll** directly.
+
+1. Select **Film lab / archive** and a finished roll with at least one exposure. Choose **Check roll files**, then **Back up roll ZIP**. Once the lab is idle, a finished roll can be backed up with zero, some or all frames developed. An active roll must be finished first. Finishing early closes unused slots.
+2. Copy the ZIP off-camera. Check that it opens and contains `manifest.json` and the expected photos. For an original/developed comparison, back up again after development with negatives still retained. Check both `negatives/` and `developed/`. A contact sheet contains thumbnails only. Keep the previous copy until the new one is verified.
+3. To restore a missing roll, select the intended storage volume in camera settings. Allow room for a temporary ZIP, the uncompressed media and an extra 32 MiB reserve. Open **Storage & backups → Restore roll backup → Choose ZIP**. Restore recognizes v2 backups and legacy v1 exports. The computer analysis tools require v2. New restored developed JPEGs go to `DCIM/GC2_Restored`.
+4. After **Roll restored**, check the frame count and **Check roll files**. Fully developed rolls offer **Browse filmstrip** and **Contact sheet**. A partially developed roll can resume with **Develop**.
+
+**If restore stops**, preserve the archive and existing files. The app rejects an existing roll ID, even if its negatives have been deleted. Restoring a ZIP cannot merge originals back into that roll. Conflicting JPEGs can also block restore. If a newer developed JPEG already exists, use a newer backup that includes it. Avoid deleting the existing roll or JPEGs to force a restore.
+
+## Interrupted saves and negative cleanup
+
+- Reconnect the original storage and try **Recover interrupted save** first. Use **Storage & backups → Check loaded roll** to inspect the roll. **Resolve blocked exposure** is a last resort when no complete copy survives. Keep the card mounted during writes.
+- **Delete retained negatives** permanently removes originals from app storage for a fully developed roll. Verify the developed JPEGs and an off-camera backup containing the originals first. Cleanup keeps developed JPEGs and roll history. A subsequent backup cannot include discarded originals.
+- Android automatic backup is disabled. Export important custom recipes separately. The ZIP may include original photos and location metadata. Review photos and diagnostics before sharing.
 
 ## What has been verified
 
-Alpha14 UI was approved by the GC2 owner. Alpha15 device evidence showed five ordinary JPEGs, five retained negatives, and all five developed JPEGs committed; camera disconnect/reconnect and preview restart observed. Development averaged 4.08 s/frame in that session, not a guarantee. The release candidate preserves alpha15 application behavior. A complete 36-frame test, interrupted/retried development, long-session battery/memory comparisons and backup/restore remain open. Thermal service returned 0 but HAL was not ready; thermal status cannot establish safe operating temperature. No firmware flash, ROM integration, security certification or public distribution implied.
+Alpha14 UI was approved by the GC2 owner. Alpha15 device evidence showed five ordinary JPEGs, five retained negatives, and all five developed JPEGs committed; camera disconnect/reconnect and preview restart observed. Development averaged 4.08 s/frame in that session, not a guarantee. RC2 has passed host checks. Android compilation, the Windows install helper and the launcher appearance on the GC2 still need confirmation. A five-frame backup passed offline integrity checks. A complete 36-frame test, interrupted/retried development, long-session battery/memory comparisons and a full on-device restore remain open. Thermal service returned 0 but HAL was not ready; thermal status cannot establish safe operating temperature. No firmware flash, ROM integration, security certification or public distribution implied.
 
-For diagnostics run `.\tools\gc2-stability-snapshot.ps1 -Phase after_test` and review the output before sharing. See [alpha15 checklist](FILM-SIMULATIONS-V1.16-ALPHA15.md), [attribution and release inventory](GC-CAMERA-FILMS-RELEASE-INVENTORY.md), and [calibration sample guide](GC2-COLOR-CALIBRATION-SAMPLES.md).
+With exactly one authorized camera connected, run `.\tools\gc2-stability-snapshot.ps1 -Phase after_test` and review the output before sharing. The snapshot script defaults to the standard SDK path and accepts `-Adb`. It checks the number of authorized devices only, so confirm the model yourself. See [alpha15 checklist](FILM-SIMULATIONS-V1.16-ALPHA15.md), [attribution and release inventory](GC-CAMERA-FILMS-RELEASE-INVENTORY.md), and [calibration sample guide](GC2-COLOR-CALIBRATION-SAMPLES.md).

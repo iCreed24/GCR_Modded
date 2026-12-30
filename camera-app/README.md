@@ -1,8 +1,24 @@
-# GC Camera
+# GC Camera Films for the Galaxy Camera 2
 
-## GC Camera Films — EK-GC200
+This branch targets the **EK-GC200** running GalaxyCameraRevived LineageOS 21. The Films app installs alongside the original camera. Its Android package is `com.simoneluconi.gccamera.films`.
 
-This branch includes the film-focused side-by-side app for the Galaxy Camera 2. Start with the [daily-use guide](GC-CAMERA-FILMS-USER-GUIDE.md), [release candidate notes](FILM-SIMULATIONS-V1.16-RC1.md) and [calibration sample guide](GC2-COLOR-CALIBRATION-SAMPLES.md). For the Films app, build **filmTrial** (not assembleRelease); the original upstream camera instructions below are retained.
+- [Build, update and use Film Lab](GC-CAMERA-FILMS-USER-GUIDE.md)
+- [Current source candidate · v1.16-rc2](FILM-SIMULATIONS-V1.16-RC2.md) · [Dependencies and attribution](GC-CAMERA-FILMS-RELEASE-INVENTORY.md)
+- [Color sample protocol](GC2-COLOR-CALIBRATION-SAMPLES.md) · [Experimental print rendering](GC2-PRINT-TONE-PROTOTYPE.md)
+
+## Build Films on Windows
+
+In PowerShell, from this `camera-app` directory on branch `gc2/film-simulations`, build without installing using the configured Android SDK and JDK.
+
+```powershell
+.\gradlew.bat :app:assembleFilmTrial
+```
+
+The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`. For an in-place update, follow the [daily-use guide](GC-CAMERA-FILMS-USER-GUIDE.md). Earlier `FILM-SIMULATIONS*.md` notes describe their respective releases. The print prototype runs on a computer only.
+
+## Upstream GC Camera for EK-GC100
+
+The rest of this page describes the original camera project. Its release APK has a different package ID and will not update Films.
 
 A camera app for the Samsung Galaxy Camera EK-GC100 running LineageOS 21. It drives the M9MO ISP through the camera HAL in `device/samsung/gd1/camera`:
 - the 21x optical zoom from the physical lever;
@@ -12,18 +28,18 @@ A camera app for the Samsung Galaxy Camera EK-GC100 running LineageOS 21. It dri
 
 The design brief and the HAL contract are in [`../docs/CAMERA-APP.md`](../docs/CAMERA-APP.md).
 
-## Build
+### Build upstream GC Camera
 
 Builds with Android Studio's JDK:
 
 ```
 $env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
-.\gradlew.bat assembleRelease
+.\gradlew.bat :app:assembleRelease
 ```
 
-## Install
+### Install upstream GC Camera
 
-`adb install` fails on the device's 3.4 kernel, so push the APK and install it from the shell:
+Streamed installation can fail on the 3.4 kernel, so push the APK and install it from the shell:
 
 ```
 adb -s <serial> push app\build\outputs\apk\release\app-release.apk /data/local/tmp/gccamera.apk

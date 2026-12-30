@@ -130,9 +130,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private lateinit var filmButton: NegativeTabView
     private lateinit var advanceButton: NegativeTabView
     private lateinit var filmSavingLabel: TextView
+    private var savingNegative = false
     private var filmSaveShown = false
     private var filmBitmap: Bitmap? = null
     private var filmFullBitmap: Bitmap? = null
+    private var detailBitmap: Bitmap? = null
     private var filmSaveBitmap: Bitmap? = null
     private var filmBitmapLook: FilmLook? = null
     private var recipeDialog: android.app.AlertDialog? = null
@@ -702,13 +704,27 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     override fun onFilmPreview(look: FilmLook, step: Int, pixels: IntArray?) {
         if (!resumed || writer.development!=null || shot.filmLook != look || captureHold) return
         if (pixels == null) return // a transient failure must not reveal the ungraded feed
-        if (step != 2 && step != 3) return
+        if (step !in 1..3 || (step == 1 && !halfPressed)) return
         val w = CameraController.PREVIEW_W / step
         val h = CameraController.PREVIEW_H / step
         if (pixels.size != w * h) return
-        val bitmap = if (step == 3) filmSaveBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmSaveBitmap = it }
-            else filmFullBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmFullBitmap = it }
-        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        val bitmap = try {
+            val target = when (step) {
+                1 -> detailBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                    detailBitmap = it
+                    Log.i("GcFilm", "focusDetail=960x720")
+                }
+                3 -> filmSaveBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmSaveBitmap = it }
+                else -> filmFullBitmap ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { filmFullBitmap = it }
+            }
+            target.setPixels(pixels, 0, w, 0, 0, w, h)
+            target
+        } catch (error: OutOfMemoryError) {
+            detailBitmap = null
+            controller.disableDetail()
+            Log.w("GcFilm", "Preview allocation failed, disabling fine focus", error)
+            return
+        }
         filmBitmapLook = look
         if (filmPreview.drawable == null || filmBitmap !== bitmap) filmPreview.setImageBitmap(bitmap)
         else filmPreview.invalidate()
@@ -726,7 +742,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(rollError || (wasLoaded && activeRoll==null)) {rollToast("Roll finished; open film lab");return}
         val roll=activeRoll
         if(roll!=null && !roll.canExpose) {rollToast(if(roll.needsAdvance) "Advance film first" else "Roll unavailable");return}
-        if (writer.filmBusy()) {
+        val follow = writer.filmBusy() && roll == null && prefs.filmFollowUp && shot.film.software != 0 &&
+            !shot.raw && shot.drive == "single" && writer.canFollow(target?.freeBytes() ?: 0L)
+        if (!follow && writer.filmBusy()) {
             Toast.makeText(this, R.string.toast_film_busy, Toast.LENGTH_SHORT).show()
         } else {
             if(roll!=null) {
@@ -738,7 +756,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 captureRollTarget=dest;captureRollFolder=prefs.folderName
             } else {captureRollTarget=null;captureRollFolder=null}
             rollRequested=true
-            controller.capture(shot.filmLook,roll!=null)
+            if (follow) Log.i("GcFilm", "followUp=requested")
+            controller.capture(shot.filmLook, roll != null || follow)
         }
     }
 
@@ -750,7 +769,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     private fun refreshFilmSaving() {
-        val busy = writer.filmBusy() || (captureHold && shot.film.software != 0)
+        val pending = writer.pendingFilmCount()
+        val negative = savingNegative || (captureHold && captureRoll != null)
+        val busy = negative || pending > 0 || (captureHold && shot.film.software != 0)
+        filmSavingLabel.setText(when {
+            negative -> R.string.saving_negative
+            pending >= 2 && shot.drive == "single" -> R.string.film_queue_busy
+            else -> R.string.film_developing
+        })
         filmSavingLabel.visibility = if (busy) View.VISIBLE else View.GONE
         if (busy != filmSaveShown) {
             filmSaveShown = busy
@@ -2140,6 +2166,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         exposureWheel.detentDegrees=prefs.dialDetent
         exposureWheel.tactile=prefs.dialHaptics
         refreshRollCounter()
+        controller.configureFinder(prefs.filmDetail, prefs.filmEco, prefs.showHistogram)
+        if (!prefs.filmDetail) detailBitmap = null
         controller.setPreviewDoubleBuffer(prefs.filmDoubleBuffer)
         controller.setFramesEnabled(framesWanted())
         controller.setShutterSound(prefs.shutterSound)
@@ -2215,14 +2243,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         if(stamp!=null) {
             raw?.let(controller::recycleRaw)
+            savingNegative = true
+            refreshFilmSaving()
+            refreshRollCounter()
             val folder=checkNotNull(captureRollFolder)
             writer.runLab({
                 check(frame.count==1 && frame.film?.look==lockedLook(checkNotNull(roll)))
                 lab.capture(t,folder,jpeg,meta,stamp)
             }) { ok ->
+                savingNegative = false
+                refreshFilmSaving()
                 if(!ok) rollToast("Negative save failed; frame not confirmed")
                 if(resumed) {
                     refreshActiveRoll(); refreshRollCounter(); refreshStorage(); refreshFormat()
+                    if(ok && roll?.count == 35 && activeRoll == null && !rollError) {
+                        rollToast(getString(R.string.roll_in_lab))
+                    }
                     if(!ok && activeRoll?.pending==true)recoverRoll()
                 }
             }
@@ -2264,10 +2300,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun refreshRollCounter() {
         val manual=activeRoll?.takeIf {it.manualAdvance && !rollError}
         advanceButton.visibility=if(manual!=null) View.VISIBLE else View.GONE
-        val advanceReady=manual!=null && manual.needsAdvance && !manual.pending && writer.development==null
+        val advanceReady=manual!=null && manual.needsAdvance && !manual.pending &&
+            !savingNegative && writer.development==null
         advanceButton.rollLabel="FILM WIND"
         advanceButton.text=when {
-            manual?.pending==true -> "WAIT"
+            savingNegative || manual?.pending==true -> "WAIT"
             advanceReady -> "WIND ›"
             else -> "READY"
         }
@@ -2276,14 +2313,27 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         advanceButton.alpha=if(advanceReady) 1f else .55f
         advanceButton.contentDescription=when {
             advanceReady -> "Slide right to advance film to next exposure"
-            manual?.pending==true -> "Negative save pending"
+            savingNegative || manual?.pending==true -> "Negative save pending"
             else -> "Film already advanced"
         }
         activeRoll?.let {
             status.rollCount="%02d/36".format(it.count)
-            status.rollStatus=when { it.pending -> "RECOVER"; it.count>=36 -> "END"; it.needsAdvance -> "ADVANCE"; else -> "" }
+            status.rollStatus=when {
+                savingNegative -> "SAVE"
+                it.pending -> "RECOVER"
+                it.count>=36 -> "END"
+                it.needsAdvance -> "WIND"
+                it.count==35 -> "LAST"
+                else -> ""
+            }
             status.invalidate()
-            filmButton.rollLabel=if(it.needsAdvance) "ADVANCE %02d/36".format(it.count) else if(it.pending) "RECOVER ROLL" else "ROLL %02d/36".format(it.count)
+            filmButton.rollLabel=when {
+                savingNegative -> "SAVING %02d".format(it.count + 1)
+                it.pending -> "RECOVER ROLL"
+                it.needsAdvance -> "WIND · %02d LEFT".format(36 - it.count)
+                it.count == 35 -> "LAST FRAME"
+                else -> "FRAME %02d · %02d LEFT".format(it.count + 1, 36 - it.count)
+            }
             return
         }
         val capacity=prefs.rollLength

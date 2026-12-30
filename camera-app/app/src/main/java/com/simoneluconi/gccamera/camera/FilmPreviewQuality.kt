@@ -65,3 +65,26 @@ internal class FilmPreviewQuality {
 
     companion object { private const val WINDOW = 16 }
 }
+
+/** One bounded detail interval per successful physical lock. Camera thread only. */
+internal class FocusDetail {
+    private var lockAt: Long? = null
+    fun clear() { lockAt = null }
+    fun locked(now: Long) { lockAt = now }
+
+    fun eligible(now: Long, saving: Boolean, held: Boolean): Boolean {
+        val start = lockAt ?: return false
+        return held && !saving && now - start in 300L..2300L
+    }
+
+    fun rendered(step: Int, ms: Long, success: Boolean) {
+        if (!success || (step == 1 && ms >= 90L) || (step == 2 && ms >= 40L)) clear()
+    }
+}
+
+internal object FinderWork {
+    fun skip(eco: Boolean, held: Boolean, focusing: Boolean, elapsed: Long) =
+        eco && !held && !focusing && elapsed in 0L..124L
+
+    fun analyse(histogram: Boolean, manual: Boolean) = histogram || manual
+}

@@ -85,6 +85,28 @@ class CameraController(private val listener: Listener) {
     private val filmFramePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private var filmPixels: IntArray? = null
     private var filmSavePixels: IntArray? = null
+    private var detailPixels: IntArray? = null
+    private val detail = FocusDetail()
+    private var allowDetail = false
+    private var economy = false
+    private var histogramVisible = false
+    private var lastGradeAt = -125L
+
+    fun configureFinder(fine: Boolean, eco: Boolean, histogram: Boolean) = handler.post {
+        allowDetail = fine
+        economy = eco
+        histogramVisible = histogram
+        detail.clear()
+        lastGradeAt = -125L
+        if (!fine) detailPixels = null
+    }
+
+    fun disableDetail() = handler.post {
+        allowDetail = false
+        detail.clear()
+        detailPixels = null
+    }
+
     private var filmSaving = false
     private val previewQuality = FilmPreviewQuality()
     private var lastAnalysisMs = 0L
@@ -99,6 +121,7 @@ class CameraController(private val listener: Listener) {
 
     fun setPreviewHalfPress(held: Boolean) = handler.post {
         if (halfHeld != held) {
+            detail.clear()
             halfHeld = held
             logFocusFrame = held
             previewQuality.clearTraining()
@@ -110,6 +133,7 @@ class CameraController(private val listener: Listener) {
         if (filmSaving != saving) {
             resetPreviewMetrics()
             previewQuality.clearTraining()
+            if (saving) detail.clear()
             filmSaving = saving
             reconcileFrameMode()
         }
@@ -359,6 +383,10 @@ class CameraController(private val listener: Listener) {
 
     fun setSettings(s: ShotSettings) = handler.post {
         val old = settings
+        if (old.filmLook != s.filmLook || old.raw != s.raw) {
+            detail.clear()
+            lastGradeAt = -125L
+        }
         settings = s
         if (!s.raw) {
             // RAW off: let the idle 20 MB buffers go
@@ -520,6 +548,9 @@ class CameraController(private val listener: Listener) {
         if (state != State.FOCUSING) return
         handler.removeCallbacks(focusTimeout)
         state = State.IDLE
+        if (ok && allowDetail && halfHeld && !filmSaving && !captureAfterFocus && !settings.raw) {
+            detail.locked(SystemClock.uptimeMillis())
+        } else detail.clear()
         main.post { listener.onFocusDone(ok) }
         if (captureAfterFocus) {
             captureAfterFocus = false
@@ -678,14 +709,19 @@ class CameraController(private val listener: Listener) {
             resumeZoom()
             return
         }
-        if(singleOnly && (settings.drive!="single" ||
-                runCatching { cam.parameters.get("num-snaps-per-shutter")?.toIntOrNull() ?: 1 }.getOrDefault(0)!=1)) {
+        // Use the same HAL snapshot for admission and delivery. A second parameter
+        // read on the shutter path can stall or disagree with the first one.
+        val snaps = runCatching {
+            cam.parameters.get("num-snaps-per-shutter")?.let { it.toIntOrNull() ?: 0 } ?: 1
+        }.getOrNull()
+        if (singleOnly && (settings.raw || settings.drive != "single" || snaps != 1)) {
             main.post(listener::onFilmCaptureNotReady)
             resumeZoom()
             return
         }
         // Freeze the recipe for all frames of this shutter press; later UI changes do not
         // relabel pictures that are still being delivered.
+        detail.clear()
         captureFilm = appliedFilm
         captureJpegQuality = settings.jpegQuality
         state = State.CAPTURING
@@ -696,11 +732,7 @@ class CameraController(private val listener: Listener) {
         dropPendingRaw()
         frameIndex = 0
         // A bracket mode delivers several JPEGs per takePicture (the HAL sets the count)
-        frameCount = try {
-            cam.parameters.get("num-snaps-per-shutter")?.toIntOrNull()?.coerceIn(1, 9) ?: 1
-        } catch (_: RuntimeException) {
-            1
-        }
+        frameCount = snaps?.coerceIn(1, 9) ?: 1
         // A bracket never delivers a RAW frame: no 20 MB buffer for it
         val rawWanted = settings.raw && caps?.rawLayout != null && frameCount == 1
         val wantRaw = rawWanted && queueRawBuffer(cam)
@@ -1161,18 +1193,23 @@ class CameraController(private val listener: Listener) {
             return@PreviewCallback
         }
         if(proofRequest!=null) renderProof(data,look)
-        if (now - lastAnalysisMs >= FRAME_MS) {
+        if (now - lastAnalysisMs >= FRAME_MS &&
+            FinderWork.analyse(histogramVisible, settings.pasm == Pasm.MANUAL)) {
             val analysisStart=SystemClock.uptimeMillis()
             analyse(data)
             if (style != 0) previewMetrics.analysed(SystemClock.uptimeMillis()-analysisStart)
             lastAnalysisMs = now
         }
-        val step = previewQuality.step(lut, filmSaving, halfHeld)
-        if (style != 0 && previewing()) {
+        val step = if (detail.eligible(now, filmSaving, halfHeld)) 1
+            else previewQuality.step(lut, filmSaving, halfHeld)
+        val skipGrade = FinderWork.skip(economy, halfHeld, state == State.FOCUSING, now - lastGradeAt)
+        if (style != 0 && previewing() && !skipGrade) {
             if (filmFramePending.compareAndSet(false, true)) {
                 val start = SystemClock.uptimeMillis()
                 val pixels = try {
-                    val reusable = if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
+                    lastGradeAt = start
+                    val reusable = if (step == 1) detailPixels ?: IntArray(PREVIEW_W * PREVIEW_H).also { detailPixels = it }
+                        else if (step == 3) filmSavePixels ?: IntArray(PREVIEW_W * PREVIEW_H / 9).also { filmSavePixels = it }
                         else filmPixels ?: IntArray(PREVIEW_W * PREVIEW_H / 4).also { filmPixels = it }
                     reusable.takeIf { NativeFilm.preview(data, PREVIEW_W, PREVIEW_H, style, look.recipe?.nativeValues(), step, it) }
                 } catch (e: LinkageError) {
@@ -1184,6 +1221,9 @@ class CameraController(private val listener: Listener) {
                 }
                 val posted = SystemClock.uptimeMillis()
                 val renderMs = posted-start
+                detail.rendered(step, renderMs, pixels != null)
+                if (step == 1 && (pixels == null || renderMs >= 90L))
+                    Log.i("GcFilm", "detailFallback renderMs=$renderMs valid=${pixels != null}")
                 val generation = previewMetrics.generation
                 main.post {
                     val uiStart = SystemClock.uptimeMillis()
@@ -1206,7 +1246,7 @@ class CameraController(private val listener: Listener) {
         }
         if (style != 0) previewMetrics.finished(SystemClock.uptimeMillis()-now)
         if (style != 0) previewMetrics.take(SystemClock.uptimeMillis())?.let { sample ->
-            Log.i("GcFilm", "preview $sample saving=$filmSaving halfHeld=$halfHeld style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso bufferMode=${if(previewTarget()==2) "double" else "single"} outstanding=${previewBuffers.outstanding} allocated=${previewBuffers.allocated}")
+            Log.i("GcFilm", "preview $sample saving=$filmSaving halfHeld=$halfHeld eco=$economy style=$style base=${look.recipe?.base ?: -1} grain=${look.recipe?.grain ?: 0} preview=${PREVIEW_W/step}x${PREVIEW_H/step} liveTv=$previewLiveTv liveIso=$previewLiveIso bufferMode=${if(previewTarget()==2) "double" else "single"} outstanding=${previewBuffers.outstanding} allocated=${previewBuffers.allocated}")
         }
         scheduleFrameReturn(cam,lut,style,now)
     }
@@ -1309,6 +1349,8 @@ class CameraController(private val listener: Listener) {
 
     /** Stops the poll, the frame re-arm and any zoom drive (not a capture in flight). */
     private fun stopLive() {
+        detail.clear()
+        lastGradeAt = -125L
         halfHeld = false
         logFocusFrame = false
         resetPreviewMetrics()

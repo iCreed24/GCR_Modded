@@ -38,6 +38,9 @@ class Prefs(private val context: Context) {
     val hudStyle get() = sp.getString("hud_style","classic").orEmpty().takeIf { it in setOf("classic","minimal","technical") } ?: "classic"
     val showHistogram get() = hudStyle=="technical" || (hudStyle=="classic" && histogram)
     val dialDetent get() = sp.getString("dial_detent","18")?.toFloatOrNull()?.takeIf { it in listOf(12f,18f,30f) } ?: 18f
+    val filmDetail get() = sp.getBoolean("film_detail",false)
+    val filmEco get() = sp.getBoolean("film_eco",false)
+    val filmFollowUp get() = sp.getBoolean("film_followup",false)
     val filmDoubleBuffer get() = sp.getBoolean("film_double_buffer",true)
     val dialHaptics get() = sp.getBoolean("dial_haptics",true)
     val fnRows get() = sp.getStringSet("fn_rows",FN_ROWS)?.intersect(FN_ROWS).orEmpty()

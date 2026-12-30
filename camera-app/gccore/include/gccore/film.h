@@ -14,7 +14,7 @@ const char* filmLutKernel();
 bool validFilm(int style);
 bool validRecipe(const FilmRecipe& recipe);
 void filmPixel(int style, uint8_t& r, uint8_t& g, uint8_t& b);
-// Sample every second or third pixel (even input dimensions, divisible by step). Output ARGB.
+// Sample every first, second or third pixel (even input dimensions, divisible by step). Output ARGB.
 bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint32_t* output, size_t count, const FilmRecipe* recipe = nullptr, int step = 2);
 // Optional success-only stage timings (microseconds). They include libjpeg
 // setup/finish but exclude JNI byte-array transfer and MediaStore operations.

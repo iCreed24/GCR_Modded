@@ -78,8 +78,13 @@ class CaptureTags(
  */
 class PhotoWriter private constructor(private val context: Context) {
 
-    private val filmPending = java.util.concurrent.atomic.AtomicInteger(0)
-    fun filmBusy(): Boolean = filmPending.get() > 0
+    private val saves = FilmSaveQueue()
+    fun filmBusy(): Boolean = saves.count() > 0
+    fun pendingFilmCount(): Int = saves.count()
+    fun canFollow(freeStorage: Long): Boolean {
+        val heap = Runtime.getRuntime()
+        return saves.canFollow(heap.maxMemory() - (heap.totalMemory() - heap.freeMemory()), freeStorage)
+    }
 
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -124,7 +129,10 @@ class PhotoWriter private constructor(private val context: Context) {
     ) {
         SaveService.begin(context)
         val software = (meta.capture.film?.profile?.software ?: 0) != 0
-        if (software) filmPending.incrementAndGet()
+        val singleJpeg = raw == null && frameCount == 1 && meta.capture.drive == "single" &&
+            meta.capture.roll == null && jpeg.size <= 16 * 1024 * 1024
+        saves.begin(software, singleJpeg)
+        if (software) Log.i("GcFilm", "writerPending=${saves.count()} singleJpeg=$singleJpeg")
         executor.execute {
             var jpegReported = false
             var dngFailed = raw != null
@@ -181,7 +189,7 @@ class PhotoWriter private constructor(private val context: Context) {
                 Log.e(TAG, "save failed", e)
             } finally {
                 if (!jpegReported) jpegSaved(null)
-                if (software) filmPending.decrementAndGet()
+                saves.finish(software, singleJpeg)
                 done(dngFailed)
                 SaveService.end()
             }

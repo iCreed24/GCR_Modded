@@ -108,7 +108,7 @@ template<int Step> static bool previewDispatch(const uint8_t* nv21,int w,int h,i
     return true;
 }
 bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint32_t* output, size_t count, const FilmRecipe* recipe, int step) {
-    if (!nv21 || !output || !validFilm(style) || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step!=2 && step!=3) || w%step || h%step) return false;
+    if (!nv21 || !output || !validFilm(style) || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step<1 || step>3) || w%step || h%step) return false;
     const size_t pixels = static_cast<size_t>(w)*h;
     if (size < pixels*3/2 || count < pixels/(step*step) || (style==5 && (!recipe || !validRecipe(*recipe)))) return false;
     if(style==5 && detail::hasEffects(*recipe)) {
@@ -127,7 +127,8 @@ bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint
             }
             effect->finish();
         }
-        if(!(step==2 ? previewDispatch<2>(nv21,w,h,style,output,&grade) : previewDispatch<3>(nv21,w,h,style,output,&grade))) return false;
+        if(!(step==1 ? previewDispatch<1>(nv21,w,h,style,output,&grade) :
+            step==2 ? previewDispatch<2>(nv21,w,h,style,output,&grade) : previewDispatch<3>(nv21,w,h,style,output,&grade))) return false;
         for(int y=0;y<oh;++y) for(int x=0;x<ow;++x) {
             auto& p=output[y*ow+x];
             uint8_t r=p>>16,g=p>>8,b=p;
@@ -136,6 +137,7 @@ bool filmPreview(const uint8_t* nv21, size_t size, int w, int h, int style, uint
         }
         return true;
     }
-    return step==2 ? previewDispatch<2>(nv21,w,h,style,output,recipe) : previewDispatch<3>(nv21,w,h,style,output,recipe);
+    return step==1 ? previewDispatch<1>(nv21,w,h,style,output,recipe) :
+            step==2 ? previewDispatch<2>(nv21,w,h,style,output,recipe) : previewDispatch<3>(nv21,w,h,style,output,recipe);
 }
 }

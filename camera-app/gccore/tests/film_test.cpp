@@ -174,7 +174,7 @@ static void checkPreviewParity(int lastBase) {
     // Explicit extreme luma/chroma values, in addition to random samples.
     for(int i=0;i<256;++i) nv[i]=static_cast<uint8_t>(i);
     for(int i=0;i<256;++i) nv[w*h+i]=static_cast<uint8_t>(255-i);
-    for(int step:{2,3}) for(int base=0;base<=lastBase;++base) {
+    for(int step:{1,2,3}) for(int base=0;base<=lastBase;++base) {
         FilmRecipe recipe{base,2,-1,1,-1,1,-2,4};
         std::vector<uint32_t> out(w*h/(step*step));
         assert(filmPreview(nv.data(),nv.size(),w,h,5,out.data(),out.size(),&recipe,step));
@@ -301,6 +301,11 @@ int main(int argc,char** argv) {
     assert(filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,4,&flat,3));
     for (auto v:savePreview) assert(v==halfPreview[0]);
     assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,3,&flat,3));
+    uint32_t fine[36]{};
+    assert(filmPreview(sampleNv,sizeof sampleNv,6,6,5,fine,36,&flat,1));
+    for(auto pixel:fine) assert(pixel==halfPreview[0]);
+    assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,fine,35,&flat,1));
+    assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,fine,36,&flat,6));
     assert(!filmPreview(sampleNv,sizeof sampleNv,6,6,5,savePreview,4,&flat,1));
     assert(!filmPreview(nv21,sizeof nv21,2,2,5,savePreview,4,&flat,3));
 #ifdef TEST_JPEG

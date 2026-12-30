@@ -195,7 +195,7 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_simoneluconi_gccamera_camera_NativeFilm_preview(JNIEnv* env, jclass, jbyteArray input, jint w, jint h, jint style, jintArray recipeValues, jint step, jintArray pixels) {
     gccore::FilmRecipe recipe;
     if (!readFilmRecipe(env, style, recipeValues, recipe)) return JNI_FALSE;
-    if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step!=2 && step!=3) || w%step || h%step || !gccore::validFilm(style)) return JNI_FALSE;
+    if (!input || !pixels || w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 || h%2 || (step<1 || step>3) || w%step || h%step || !gccore::validFilm(style)) return JNI_FALSE;
     const auto size = env->GetArrayLength(input);
     const auto count = env->GetArrayLength(pixels);
     if (count < static_cast<jlong>(w)*h/(step*step) || size < static_cast<jlong>(w)*h*3/2) return JNI_FALSE;

@@ -4,7 +4,9 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
-[RC4](FILM-SIMULATIONS-V1.16-RC4.md) requests 480×360 film preview during physical half-press, including focus lock. Check for `0.1.0-films-v1.16-rc4`, code `39`.
+[RC5](FILM-SIMULATIONS-V1.16-RC5.md) adds optional fine focus, economy preview and quick second shot. The cartridge shows the next exposure and remaining frames. Check for `0.1.0-films-v1.16-rc5`, code `40`.
+
+[RC4](FILM-SIMULATIONS-V1.16-RC4.md) requests 480×360 film preview during physical half-press, including focus lock.
 
 [RC3](FILM-SIMULATIONS-V1.16-RC3.md) adds 14 optional GC Print variants. All 79 original tables retain their original IDs and bytes.
 
@@ -31,7 +33,7 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
-The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 39 and the RC4 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 40 and the RC5 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting
 

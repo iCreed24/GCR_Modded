@@ -179,6 +179,9 @@
     <string name="film_cinema_soft">Cinema Soft</string>
     <string name="toast_film_render_failed">Film processing failed; original JPEG saved</string>
     <string name="toast_film_busy">Previous film JPEG is still saving</string>
+    <string name="saving_negative">Saving negative…</string>
+    <string name="film_queue_busy">Saving photos…</string>
+    <string name="roll_in_lab">36/36 · Roll finished. Open Film lab to develop.</string>
     <string name="film_developing">Developing photo…</string>
     <string name="toast_film_not_ready">Film not ready; press shutter again</string>
     <string name="toast_film_preview_lost">Film preview interrupted; JPEG processing remains enabled</string>
@@ -280,6 +283,12 @@
     <string name="stock_originals">GC Originals</string>
     <string name="quick_neutral">Neutral JPEG · no film grade</string>
     <string name="quick_neutral_short">Neutral</string>
+    <string name="pref_film_detail">Fine focus preview</string>
+    <string name="pref_film_detail_summary">Try 960×720 after focus locks. Can slow the shutter and use more power.</string>
+    <string name="pref_film_eco">Economy preview</string>
+    <string name="pref_film_eco_summary">Limit film rendering to 8 fps between shots. Half-press restores normal speed.</string>
+    <string name="pref_film_followup">Quick second shot</string>
+    <string name="pref_film_followup_summary">Allow one extra single film JPEG during a save when memory and storage permit. Digital mode only.</string>
     <string name="pref_film_double_buffer">Faster film preview</string>
     <string name="pref_film_double_buffer_summary">Use two camera buffers for LUT preview. Turn off if the viewfinder becomes unstable.</string>
     <string name="pref_hud_style">Viewfinder HUD</string>

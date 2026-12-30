@@ -37,6 +37,12 @@
     </PreferenceScreen>
 
     <PreferenceScreen app:key="tab_image">
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false"
+            app:key="film_followup"
+            app:title="@string/pref_film_followup"
+            app:summary="@string/pref_film_followup_summary" />
         <ListPreference app:layout="@layout/camera_preference"
             app:defaultValue="95"
             app:entries="@array/quality_entries"
@@ -111,6 +117,18 @@
             app:key="film_double_buffer"
             app:title="@string/pref_film_double_buffer"
             app:summary="@string/pref_film_double_buffer_summary" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false"
+            app:key="film_eco"
+            app:title="@string/pref_film_eco"
+            app:summary="@string/pref_film_eco_summary" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false"
+            app:key="film_detail"
+            app:title="@string/pref_film_detail"
+            app:summary="@string/pref_film_detail_summary" />
         <PreferenceCategory app:layout="@layout/camera_preference_category" app:iconSpaceReserved="false" app:title="@string/pref_roll_category">
             <ListPreference app:layout="@layout/camera_preference"
                 app:defaultValue="0"

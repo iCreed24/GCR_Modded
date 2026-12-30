@@ -1,6 +1,29 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFE3B567" android:pathData="M26,33h56v42h-56z" />
-    <path android:fillColor="#FF352822" android:pathData="M29,43h50v22h-50zM29,35h8v5h-8zM41,35h8v5h-8zM53,35h8v5h-8zM65,35h8v5h-8zM29,68h8v5h-8zM41,68h8v5h-8zM53,68h8v5h-8zM65,68h8v5h-8z" />
-    <path android:fillColor="#FFE6AC63" android:pathData="M34,61v-14h11v3h-7v3h6v3h-6v5zM48,61v-14h4v14zM55,61v-14h4v11h7v3zM68,61v-14h4l3,5 3,-5h4v14h-4v-8l-3,5 -3,-5v8z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Champagne SLR. Keep the mark inside the adaptive icon's central safe circle. -->
+    <!-- Wind knob and shutter release. -->
+    <path android:fillColor="#FF594736" android:pathData="M31,39v-5q0,-1 1,-1h9q1,0 1,1v5zM68,39v-4h8v4z" />
+    <path android:fillColor="#FFE2C69B" android:pathData="M31,34h11v2h-11zM68,35h8v1.8h-8z" />
+    <!-- Camera outline, champagne top and base, dark leatherette. -->
+    <path android:fillColor="#FF8B6F4D" android:pathData="M28,39h15l6,-8h10l6,8h15q3,0 3,3v27q0,3 -3,3h-52q-3,0 -3,-3v-27q0,-3 3,-3z" />
+    <path android:fillColor="#FFD8C4A4" android:pathData="M28,40h15.6l6,-8h8.8l6,8h15.6q2,0 2,2v7h-56v-7q0,-2 2,-2z" />
+    <path android:fillColor="#FFF1DFC0" android:pathData="M28,40h15.6l6,-8h8.8l6,8h15.6q1.2,0 1.7,1.2h-53.7q-1.2,0 -1.7,1.1v-0.3q0,-2 2,-2z" />
+    <path android:fillColor="#FFAD9270" android:pathData="M44,41l5.6,-7.5h8.8l5.6,7.5v7.5h-20z" />
+    <path android:fillColor="#FF3A3029" android:pathData="M26,49h56v19h-56z" />
+    <path android:fillColor="#FF282320" android:pathData="M27,51h54v16h-54z" />
+    <path android:fillColor="#FFC1A480" android:pathData="M26,68h56v1q0,2 -2,2h-52q-2,0 -2,-2z" />
+    <path android:fillColor="#FFE8CBA0" android:pathData="M27,68h54v1h-54z" />
+    <!-- Lens barrel: a broad warm brass ring is the signature accent. -->
+    <path android:fillColor="#FF171613" android:pathData="M54,39.5a18.5,18.5 0,1 0,0 37a18.5,18.5 0,1 0,0 -37z" />
+    <path android:fillColor="#FF8E652F" android:pathData="M54,40.5a17.5,17.5 0,1 0,0 35a17.5,17.5 0,1 0,0 -35z" />
+    <path android:fillColor="#FFE3B567" android:pathData="M54,41a17,17 0,1 0,0 34a17,17 0,1 0,0 -34z" />
+    <path android:fillColor="#FF59412A" android:pathData="M54,42.7a15.3,15.3 0,1 0,0 30.6a15.3,15.3 0,1 0,0 -30.6z" />
+    <path android:fillColor="#FF2B2720" android:pathData="M54,44a14,14 0,1 0,0 28a14,14 0,1 0,0 -28z" />
+    <path android:fillColor="#FFBA8744" android:pathData="M53.3,43.5h1.4v3.4h-1.4z" />
+    <!-- Dark glass with two deliberately broad, low-detail reflections. -->
+    <path android:fillColor="#FF121610" android:pathData="M54,47a11,11 0,1 0,0 22a11,11 0,1 0,0 -22z" />
+    <path android:fillColor="#FF353E26" android:pathData="M54,48a10,10 0,1 0,0 20a10,10 0,1 0,0 -20z" />
+    <path android:fillColor="#FF68704A" android:pathData="M45,58q0,-8 9,-9q3,0 2,2q-6,2 -9,8q-1,1 -2,-1z" />
+    <path android:fillColor="#FF454B30" android:pathData="M63,58q0,8 -8,9q-4,0 -2,-2q5,-2 8,-8q2,-2 2,1z" />
 </vector>

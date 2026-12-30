@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Transparent lens opening; launcher supplies the themed tint. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M31,39v-5h11v5h1l6,-8h10l6,8h3v-4h8v4h4q3,0 3,3v27q0,3 -3,3h-16q-10,8 -20,0h-16q-3,0 -3,-3v-27q0,-3 3,-3zM54,43a15,15 0,1 0,0 30a15,15 0,1 0,0 -30z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,46a12,12 0,1 0,0 24a12,12 0,1 0,0 -24zM54,49a9,9 0,1 0,0 18a9,9 0,1 0,0 -18z" />
+</vector>

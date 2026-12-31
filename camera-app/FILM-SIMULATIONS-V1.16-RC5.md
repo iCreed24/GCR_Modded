@@ -56,3 +56,35 @@ For optional diagnostics, use the SDK platform-tools adb executable and
 `followUp=requested` indicates admission, `writerPending=2` indicates overlap,
 and two separate `published=true` entries should be checked against both files.
 No target-device performance or battery improvement has been measured yet.
+
+## Guided session
+
+From `camera-app` in PowerShell, run `.\tools\gc2-build.ps1 -Verify -Install`
+if RC5 is not installed. The optional `-Verify` switch adds the filmTrial
+unit tests to the build. A failed Gradle invocation stops before installation.
+Use `-Verify` alone to test and build without installing.
+
+Open GC Camera Films and select a software film stock. For a loaded roll,
+keep the locked selection and skip the digital pair. With USB connected run
+
+```powershell
+.\tools\gc2-field-check.ps1
+```
+
+Follow the prompts. Leave the app running until you press Enter. Both helpers
+accept `-Adb` and `-Serial` and require the companion `gc2-device.ps1` file.
+To check the parser offline use `.\tools\gc2-field-check.ps1 -SelfTest`.
+
+The field check reads the installed version, clock, process ID and filtered
+logs. It prints counts without saving log files, clearing logs or opening
+photos. Only entries from the selected process starting at the next whole
+camera-clock second are counted. Keep the session short and the clock steady.
+A process restart requires a new run. No observations means inconclusive.
+
+Normal and economy rates divide rendered frames by total reported window
+time, excluding windows flagged as saving or half-held. These are software
+render rates. Display cadence, battery savings, focus accuracy and image
+quality require separate observation. A detail allocation can occur once
+and be reused. Two pending entries can be transient. Neither a request
+nor a publication log proves that a particular photo was preserved.
+Check the two digital files visually after both writes complete.

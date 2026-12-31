@@ -29,6 +29,8 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 
 | Goal | PowerShell |
 |---|---|
+| Run unit tests and build before installing | `.\tools\gc2-build.ps1 -Verify -Install` |
+| Check an already running RC5 session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
 | Build only | `.\tools\gc2-build.ps1` |
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |

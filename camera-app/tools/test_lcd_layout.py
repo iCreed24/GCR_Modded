@@ -39,7 +39,7 @@ class InstrumentLayoutTest(unittest.TestCase):
         panel = (ui / "RollPanel.kt").read_text()
         self.assertIn("LinearLayout.LayoutParams(-1,0,1f)", panel)
         self.assertIn("root.addView(footer", panel)
-        self.assertIn("for(i in 0 until 36)", panel)
+        self.assertIn("for(i in 0 until roll.capacity)", panel)
         self.assertIn("roll.developed", panel)
         source = (ui / "ViewfinderActivity.kt").read_text()
         for name in ("showRollLab", "loadRoll", "showRoll", "showRollMaintenance",

@@ -158,8 +158,9 @@ class StatusBarView(context: Context, attrs: AttributeSet?) : View(context, attr
         fun fits(s: String,p: Paint) = r-p.measureText(s)>=leftEnd
         val storage=storageText()
         val storagePaint=if(storageMissing)warn else text
-        if(fits(storage,storagePaint)) r=drawRight(c,storage,r,base,storagePaint)-gap
-        if(format.isNotEmpty() && fits(format,text)) r=drawRight(c,format,r,base,text)-gap
+        if(minimal && !storageMissing && rollCount.isNotEmpty()) drawRight(c,"$rollStatus $rollCount",r,base,text)
+        if((!minimal || storageMissing) && fits(storage,storagePaint)) r=drawRight(c,storage,r,base,storagePaint)-gap
+        if(!minimal && format.isNotEmpty() && fits(format,text)) r=drawRight(c,format,r,base,text)-gap
         if(!minimal && ois && fits("OIS",text)) r=drawRight(c,"OIS",r,base,text)-gap
         if(!minimal && gps!=Gps.OFF) {
             val p=if(gps==Gps.FIX)text else muted

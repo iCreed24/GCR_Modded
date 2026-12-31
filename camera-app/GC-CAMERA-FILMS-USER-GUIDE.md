@@ -4,6 +4,8 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
+[Darkroom](FILM-SIMULATIONS-V1.19-ALPHA1.md) combines v1.18 roll handling and v1.19 printing. Look for code 43. This upgrade migrates the roll database to schema 3. Keep off-camera backups and avoid downgrading.
+
 [GC Select](FILM-SIMULATIONS-V1.17-ALPHA2.md) combines new color response and texture in four optional stocks. Check for `0.1.0-films-v1.17-alpha2`, code `42`. Search **GC Select** and open **Info** to compare. Use this version or newer for Select roll backups.
 
 [GC Daylight](FILM-SIMULATIONS-V1.17-ALPHA1.md) adds three optional grades. Search **GC Daylight** on the stock shelf. Prior versions lack these three grades.
@@ -34,14 +36,14 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Goal | PowerShell |
 |---|---|
 | Run unit tests and build before installing | `.\tools\gc2-build.ps1 -Verify -Install` |
-| Check an already running RC5, Daylight or Select session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
+| Check an already running RC5, Daylight, Select or Darkroom session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
 | Build only | `.\tools\gc2-build.ps1` |
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
 With `-Verify`, the helper runs `:app:test` for shared local tests and checks for passing `FinderWorkTest` and `FilmSaveQueueTest` XML reports, including cached results. The APK still comes from `:app:assembleFilmTrial`. Run `.\gradlew.bat :app:tasks --all` to see which tasks your Android plugin provides.
 
-The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 42 and the v1.17-alpha2 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 43 and the v1.19-alpha1 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting
 
@@ -69,11 +71,17 @@ Open GC Camera Films, tap the right-side film cartridge to choose a stock, or lo
 
 ## Shoot a film roll
 
-1. Choose the film stock/recipe, open **Rolls** from the film shelf, then **Load 36-exposure film**.
+1. Choose the film stock/recipe, open **Rolls** from the film shelf, then **Load film**. Choose 12, 24 or 36 frames (default 36).
 2. Name the roll if desired. Select optional **Manual advance** and **Date imprint** before loading. The stock/recipe is locked for the roll; exposure, focus and optical zoom remain adjustable. No photo review until development.
 3. Take photos using the physical shutter. Only successfully committed negatives count. A negative is a retained ISP JPEG, not RAW. With manual advance enabled, slide the right-hand **WIND** control right and release after completing the stroke, then shoot again.
-4. At 36 exposures the roll is finished automatically. To finish earlier, open the loaded roll and confirm **Finish roll**. The unused exposures are closed. No artificial wait or automatic development is imposed.
+4. At the selected limit the roll is finished automatically. To finish earlier, open the loaded roll and confirm **Finish roll**. The unused exposures are closed. No artificial wait or automatic development is imposed.
 5. In **Film lab / archive**, select the finished roll, then **Develop**. Development processes one photo at a time. The app requests camera release while developing and reopens when the lab finishes or pauses. Tap the film control during development to request **Pause after frame**; return to the roll and develop again to resume. Battery and thermal safeguards are best effort: device thermal HAL may be unavailable. Do not leave the camera running hot or deliberately drain it.
+
+## Make a print
+
+Long-press the cartridge with no roll loaded for favorites and recent stocks. To apply optional effects to a whole roll, scroll down before loading. Effects are off by default and appear at development.
+
+For another interpretation of a developed frame, open **Browse filmstrip → Print** and select a stock or saved recipe. **Save copy** keeps the first print and original. Look for the separate GC_PRINT file in Gallery. **Export developed JPEGs** and **Share developed roll** include first prints only. Keep your extra prints separately. See the [Darkroom field guide](FILM-SIMULATIONS-V1.19-ALPHA1.md) for controls and Wi-Fi transfer scope.
 
 ## Back up and restore a roll
 

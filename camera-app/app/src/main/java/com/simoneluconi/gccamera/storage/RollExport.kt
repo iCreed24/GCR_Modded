@@ -58,19 +58,29 @@ class RollExport(private val context: Context) {
     /** A maximum 1200x1108 sheet and one sampled thumbnail, never 36 full bitmaps. */
     fun contactSheet(id:String):Bitmap {
         val (roll,frames)=finished(id)
-        val cols=6;val cellW=192;val cellH=166;val margin=24;val head=88
+        val cols=if(frames.size<=12)4 else 6;val cellW=192;val cellH=166;val margin=24;val head=88
         val rows=(frames.size+cols-1)/cols
         val sheet=Bitmap.createBitmap(cols*cellW+margin*2,head+rows*cellH+margin,Bitmap.Config.ARGB_8888)
         try {
             val c=Canvas(sheet);c.drawColor(0xff191610.toInt())
             val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {color=0xffefdfbf.toInt();textSize=28f}
             val date=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(roll.startedAt))
-            c.drawText(roll.name,margin.toFloat(),36f,p)
+            val room=sheet.width-2f*margin
+            fun heading(value:String,y:Float) {
+                c.drawText(value.take(p.breakText(value,true,room,null)),margin.toFloat(),y,p)
+            }
+            heading(roll.name,36f)
             p.textSize=20f
-            c.drawText("${roll.loadedFilm}   •   $date   •   ${frames.size}/36",margin.toFloat(),64f,p)
+            p.typeface=android.graphics.Typeface.MONOSPACE
+            p.color=0xffe8b361.toInt()
+            heading("${frames.size}/${roll.capacity}   $date   ${roll.loadedFilm}",64f)
             p.textSize=17f
             for((i,frame) in frames.withIndex()) {
                 val x=margin+(i%cols)*cellW;val y=head+(i/cols)*cellH
+                p.color=0xff090907.toInt()
+                c.drawRect(x+1f,y-5f,x+cellW-1f,y+158f,p)
+                p.color=0xffce9d55.toInt()
+                for(hole in 0..7)c.drawRect(x+46f+hole*18,y+142f,x+56f+hole*18,y+150f,p)
                 val b=thumb(lab.viewDeveloped(frame))
                 try {
                     val scale=minOf((cellW-12f)/b.width,132f/b.height)
@@ -89,10 +99,24 @@ class RollExport(private val context: Context) {
         finally {sheet.recycle()}
         android.util.Log.i("GcRoll","contact sheet exported roll=$id")
     }
+    /** Flat JPEG set for delivery. Never include private negatives or the backup manifest. */
+    fun positives(id:String,uri:Uri) {
+        val frames=finished(id).second
+        val sources=frames.map {it to lab.viewDeveloped(it)}
+        check(sources.none {it.second==uri})
+        ZipOutputStream(checkNotNull(resolver.openOutputStream(uri,"w")).buffered()).use { zip ->
+            zip.setLevel(0)
+            for((frame,source) in sources) {
+                zip.putNextEntry(ZipEntry("GC_${id.take(8)}_%02d.jpg".format(Locale.US,frame.number)))
+                open(source).use {RollBackup.copyDigest(it,zip,frame.outputBytes)}
+                zip.closeEntry()
+            }
+        }
+    }
     /** Version 2 backup: finished rolls including queued/partially developed ones. */
     fun archive(id:String,uri:Uri) {
         val roll=checkNotNull(store.get(id))
-        check(roll.finishedAt!=null && !roll.pending && roll.count in 1..36)
+        check(roll.finishedAt!=null && !roll.pending && roll.count in 1..roll.capacity)
         val frames=store.frames(id)
         check(frames.size==roll.count && frames.all {it.committed})
         val sources=frames.map { f -> Triple(f,if(f.output!=null)lab.backupDeveloped(f) else null,
@@ -101,7 +125,7 @@ class RollExport(private val context: Context) {
             put("format","gc2-roll-backup-2");put("id",roll.id);put("name",roll.name)
             put("stock",roll.loadedFilm);put("profile",roll.profile);put("recipe",roll.recipe ?: JSONObject.NULL)
             put("recipeId",roll.recipeId ?: JSONObject.NULL);put("startedAt",roll.startedAt);put("finishedAt",checkNotNull(roll.finishedAt))
-            put("manualAdvance",roll.manualAdvance);put("dateImprint",roll.dateImprint)
+            put("printOptions",roll.printOptions);put("capacity",roll.capacity);put("manualAdvance",roll.manualAdvance);put("dateImprint",roll.dateImprint)
         }
         val entries=JSONArray()
         ZipOutputStream(checkNotNull(resolver.openOutputStream(uri,"w")).buffered()).use { zip ->

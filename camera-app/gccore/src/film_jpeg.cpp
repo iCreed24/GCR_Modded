@@ -2,6 +2,7 @@
 #include "film_fast.h"
 #include "film_effects.h"
 #include "date_imprint.h"
+#include "print_finish.h"
 #include <csetjmp>
 #include <chrono>
 #include <cstdio>
@@ -237,12 +238,13 @@ struct Job {
     }
 };
 }
-bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings, FilmThumbnail* thumbnail, bool parallel, const char* dateImprint, int orientation) {
+bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigned char** out, unsigned long* outSize, const FilmRecipe* recipe, FilmTimings* timings, FilmThumbnail* thumbnail, bool parallel, const char* dateImprint, int orientation, unsigned finish) {
     if (thumbnail) { thumbnail->width=0; thumbnail->height=0; }
     if (timings) *timings={};
     if (!out || !outSize) return false;
     *out = nullptr; *outSize = 0;
-    if (!input || !size || (!validFilm(style) && !(style==0 && dateImprint)) || quality < 1 || quality > 100 ||
+    if (!input || !size || (!validFilm(style) && !(style==0 && (dateImprint || finish))) || quality < 1 || quality > 100 ||
+        (finish && (orientation<1 || orientation>8)) ||
         (style==5 && (!recipe || !validRecipe(*recipe))) ||
         (dateImprint && !detail::DateImprint::valid(dateImprint,orientation))) return false;
     const auto start=timings ? Clock::now() : Clock::time_point{};
@@ -332,6 +334,10 @@ bool filmJpeg(const uint8_t* input, size_t size, int style, int quality, unsigne
         }
         if (timings) {elapsed(j->timings.decodeUs,j->stamp); j->stamp=Clock::now();}
         j->worker.grade(rows,read,j->dec.output_width,y,style,transform,j->effects);
+        if(finish) {
+            const detail::PrintFinish print{finish,int(j->dec.output_width),int(j->dec.output_height),mono?1:3};
+            for(JDIMENSION i=0;i<read;++i) print.row(rows[i],y+i,orientation);
+        }
         if(dateImprint) for(JDIMENSION i=0;i<read;++i) stamp.row(rows[i],y+i,mono);
         if (timings) {elapsed(j->timings.gradeUs,j->stamp); j->stamp=Clock::now();}
         j->thumb.collect(rows,read,y,mono);

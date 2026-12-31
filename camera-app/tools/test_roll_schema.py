@@ -29,6 +29,43 @@ class RollSchema(unittest.TestCase):
         self.db.execute("UPDATE rolls SET active_key=NULL,finished_at=2 WHERE id='r1'")
         self.roll("r2")
         self.assertEqual(36,self.db.execute("SELECT count(*) FROM frames WHERE roll_id='r1' AND committed=1").fetchone()[0])
+    def test_lengths_and_v2_upgrade(self):
+        self.roll("r")
+        self.assertEqual(36,self.db.execute("SELECT capacity FROM rolls").fetchone()[0])
+        for n in (12,24,36):
+            self.db.execute("UPDATE rolls SET capacity=?",(n,))
+        for n in (0,13,37):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("UPDATE rolls SET capacity=?",(n,))
+        self.db.execute("ALTER TABLE rolls DROP COLUMN print_options")
+        self.db.execute("ALTER TABLE rolls DROP COLUMN capacity")
+        self.db.execute("UPDATE rolls SET date_imprint=1, needs_advance=1")
+        self.frame("r",12,"pending")
+        for sql in re.findall(r'"(ALTER TABLE rolls ADD COLUMN (?:capacity|print_options) [^"]+)"',SRC.read_text()):
+            self.db.execute(sql)
+        self.assertEqual(0,self.db.execute("SELECT print_options FROM rolls").fetchone()[0])
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE rolls SET print_options=1024")
+        self.assertEqual((36,1,1,12,0),self.db.execute(
+            "SELECT capacity,date_imprint,needs_advance,frame_no,committed FROM rolls JOIN frames ON rolls.id=roll_id").fetchone())
+
+    def test_short_roll_boundaries_and_projection(self):
+        src=SRC.read_text()
+        trigger=re.search(r'"""(CREATE TRIGGER .*?)"""',src,re.S)[1]
+        self.db.execute(trigger)
+        columns=re.search(r'columns = """(.*?)"""',src,re.S)[1]
+        for n in (12,24,36):
+            rid=str(n)
+            self.roll(rid)
+            self.db.execute("UPDATE rolls SET capacity=?, print_options=1023 WHERE id=?",(n,rid))
+            for i in range(1,n+1):
+                self.frame(rid,i,rid+"-"+str(i),1)
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.frame(rid,n+1,rid+"-extra")
+            row=self.db.execute("SELECT "+columns+" FROM rolls r WHERE active_key=1").fetchone()
+            self.assertEqual((n,0,0,0,n,1023),row[10:])
+            self.db.execute("UPDATE rolls SET active_key=NULL,finished_at=2 WHERE id=?",(rid,))
+
     def test_pending_is_not_counted_and_foreign_key(self):
         self.roll("r1")
         self.frame("r1",1,"pending")
@@ -44,7 +81,7 @@ class RollSchema(unittest.TestCase):
         old=sqlite3.connect(":memory:")
         old.execute("PRAGMA foreign_keys=ON")
         for ddl in re.findall(r'db.execSQL\("""(CREATE TABLE .*?)"""\)', SRC.read_text(), re.S):
-            ddl= re.sub(r'^.*(?:date_imprint INTEGER.*|imprint_date TEXT),\n','',ddl,flags=re.M)
+            ddl= re.sub(r'^.*(?:print_options INTEGER.*|capacity INTEGER.*|date_imprint INTEGER.*|imprint_date TEXT),\n','',ddl,flags=re.M)
             old.execute(ddl)
         old.execute("INSERT INTO rolls(id,name,loaded_film,profile,manual_advance,started_at,active_key) VALUES('old','Old','Gold','custom',1,1,1)")
         old.execute("INSERT INTO frames(id,roll_id,frame_no,path,volume,folder,taken_at,style,quality,committed,bytes,output,output_bytes) VALUES('frame','old',1,'/neg.jpg','external_primary','GC200',1,5,95,1,100,'content://test',200)")

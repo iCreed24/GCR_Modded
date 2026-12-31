@@ -226,11 +226,12 @@ class FilmLab(private val context:Context) {
             check(validNegative(f,file))
             requireSpace(f.volume,maxOf(f.bytes,8L*1024*1024))
             val original=file.readBytes()
-            val orientation=if(f.imprintDate==null) 1 else androidx.exifinterface.media.ExifInterface(
+            val finish=finishCode(f,roll.printOptions)
+            val orientation=if(f.imprintDate==null && finish==0) 1 else androidx.exifinterface.media.ExifInterface(
                 java.io.ByteArrayInputStream(original)).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,1)
-            val graded=if(f.style==0 && f.imprintDate==null) original else NativeFilm.jpeg(original,f.style,
+            val graded=if(f.style==0 && f.imprintDate==null && finish==0) original else NativeFilm.jpeg(original,f.style,
                 if(f.style==5) FilmRecipe.decode(f.recipe).also {check(it.encode()==f.recipe)}.nativeValues() else null,
-                f.quality.coerceIn(1,100),LongArray(7),null,f.imprintDate,orientation) ?: error("Film rendering failed")
+                f.quality.coerceIn(1,100),LongArray(7),null,f.imprintDate,orientation,finish) ?: error("Film rendering failed")
             requireSpace(f.volume,graded.size.toLong()+1024*1024)
             val uri=resolver.insert(MediaStore.Images.Media.getContentUri(f.volume),ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME,media.name(f)); put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
@@ -258,6 +259,48 @@ class FilmLab(private val context:Context) {
         Log.i("GcRoll","develop result=complete frames=${frames.size}")
         return RollDevelopmentPolicy.Stop.NONE
     }
+    private fun finishCode(f:RollFrame,options:Int):Int =
+        if(options==0)0 else options or (f.number shl 10) or ((f.id.hashCode() and 32767) shl 16)
+
+    /** Extra print only. Re-read the frame on the serial worker and never relink its output. */
+    fun reprint(id:String,frameId:String,recipe:FilmRecipe,options:Int,paused:()->Boolean) {
+        require(options in 0..1023)
+        check(developmentPowerStop(paused())==RollDevelopmentPolicy.Stop.NONE)
+        val f=store.frames(id).single {it.id==frameId}
+        val file=viewNegative(f)
+        requireSpace(f.volume,maxOf(f.bytes,8L*1024*1024))
+        val original=file.readBytes()
+        val orientation=androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(original))
+            .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,1).coerceIn(1,8)
+        val finish=finishCode(f,options)
+        val graded=NativeFilm.jpeg(original,5,recipe.nativeValues(),f.quality.coerceIn(1,100),
+            LongArray(7),null,f.imprintDate,orientation,finish) ?: error("Print rendering failed")
+        requireSpace(f.volume,graded.size.toLong()+1024*1024)
+        val name="GC_PRINT_${id.take(8)}_${f.number}_${System.currentTimeMillis()}.jpg"
+        val uri=checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri(f.volume),ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME,name)
+            put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/${f.folder}/")
+            put(MediaStore.Images.Media.DATE_TAKEN,f.takenAt)
+            put(MediaStore.Images.Media.IS_PENDING,1)
+        }))
+        try {
+            var expected=0L
+            media.writeSynced(uri) {
+                JpegMeta.writePrint(it,graded,orientation,recipe.encode(),finish)
+                expected=it.channel.position()
+            }
+            val bounds=android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true}
+            checkNotNull(resolver.openInputStream(uri)).use {android.graphics.BitmapFactory.decodeStream(it,null,bounds)}
+            check(bounds.outWidth>0 && bounds.outHeight>0 && expected>0)
+            checkNotNull(resolver.openFileDescriptor(uri,"r")).use {check(it.statSize==expected)}
+            media.publish(uri)
+        } catch(e:Throwable) {
+            runCatching {media.deleteOwnPending(uri)}
+            throw e
+        }
+    }
+
     /** All outputs are verified before changing ANY original. A failed deletion is retryable. */
     fun discardNegatives(id:String) {
         val roll=store.get(id) ?: error("Unknown roll")
@@ -290,7 +333,7 @@ class FilmLab(private val context:Context) {
             else {issues++;details.add("Frame ${f.number}: developed JPEG unavailable or invalid")}
         }
         return buildString {
-            append("${roll.count}/36 exposures\n")
+            append("${roll.count}/${roll.capacity} exposures\n")
             append("$validNeg verified negatives • $discarded discarded\n")
             append("$validJpeg verified JPEGs • $queued awaiting development\n")
             append("$issues issue(s)")

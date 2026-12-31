@@ -38,14 +38,14 @@ internal object RollViewer {
             }
         }
     }
-    fun create(activity:Activity,frames:List<RollFrame>,lab:FilmLab,onClose:()->Unit):Dialog {
+    fun create(activity:Activity,frames:List<RollFrame>,lab:FilmLab,onPrint:(RollFrame)->Unit,onClose:()->Unit):Dialog {
         require(frames.isNotEmpty())
         val executor=Executors.newSingleThreadExecutor()
         val generation=AtomicInteger()
         val dialog=Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         var index=0
-        var negatives=frames.any {!it.discarded}
+        var viewMode=0 // developed, original, simulated negative
         var full=false
         val ink=0xfff1dfbc.toInt(); val amber=0xffd7aa61.toInt()
         fun dp(n:Int)=(n*activity.resources.displayMetrics.density).toInt()
@@ -69,6 +69,11 @@ internal object RollViewer {
         bar.addView(status,LinearLayout.LayoutParams(0,dp(40),1f))
         bar.addView(next,LinearLayout.LayoutParams(dp(44),dp(40)))
         bar.addView(mode,LinearLayout.LayoutParams(dp(112),dp(40)))
+        val printKey=text("Print") {
+            val frame=frames[index]
+            if(!frame.discarded) {dialog.dismiss();onPrint(frame)}
+        }
+        bar.addView(printKey,LinearLayout.LayoutParams(dp(64),dp(40)))
         bar.addView(close,LinearLayout.LayoutParams(dp(44),dp(40)))
         root.addView(bar)
         root.addView(main,LinearLayout.LayoutParams(-1,0,1f))
@@ -103,9 +108,16 @@ internal object RollViewer {
         }
         fun render() {
             val token=generation.incrementAndGet()
-            val selected=index;val neg=negatives
+            val selected=index;val neg=viewMode!=0
             status.text="FRAME %02d / %02d".format(frames[selected].number,frames.size)
-            mode.text=if(neg)"Negatives" else "Developed"
+            mode.text=listOf("Developed","Original","Negative")[viewMode]
+            mode.isEnabled=frames.any {!it.discarded}
+            printKey.isEnabled=!frames[selected].discarded
+            printKey.alpha=if(printKey.isEnabled)1f else .35f
+            val filter=if(viewMode==2)android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                -1f,0f,0f,0f,255f, 0f,-1f,0f,0f,255f, 0f,0f,-1f,0f,255f, 0f,0f,0f,1f,0f
+            )) else null
+            main.colorFilter=filter
             prev.isEnabled=selected>0;next.isEnabled=selected<frames.lastIndex
             main.setImageDrawable(null);strip.removeAllViews()
             val targets=mutableListOf<Pair<Int,ImageView>>()
@@ -117,7 +129,7 @@ internal object RollViewer {
                         background=panel(0xff171815.toInt(),if(i==selected)amber else 0xff79573a.toInt())
                         setOnClickListener {index=i;render()}
                     }
-                    val thumb=ImageView(activity).apply {scaleType=ImageView.ScaleType.CENTER_INSIDE}
+                    val thumb=ImageView(activity).apply {colorFilter=filter;scaleType=ImageView.ScaleType.CENTER_INSIDE}
                     cell.addView(Perforations(activity),LinearLayout.LayoutParams(-1,dp(8)))
                     cell.addView(thumb,LinearLayout.LayoutParams(-1,0,1f))
                     cell.addView(text("%02d".format(frames[i].number)).apply {textSize=11f},LinearLayout.LayoutParams(-1,dp(16)))
@@ -146,7 +158,7 @@ internal object RollViewer {
         }
         prev.setOnClickListener {if(index>0){index--;render()}}
         next.setOnClickListener {if(index<frames.lastIndex){index++;render()}}
-        mode.setOnClickListener {if(frames.any {!it.discarded}){negatives=!negatives;render()}}
+        mode.setOnClickListener {if(frames.any {!it.discarded}){viewMode=(viewMode+1)%3;render()}}
         var down=0f
         main.setOnTouchListener {_,event->
             when(event.action) {

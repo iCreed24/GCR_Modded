@@ -226,6 +226,7 @@ figcaption { position: absolute; right: 8px; bottom: 7px; z-index: 2; font-size:
     <div class="seg" id="storage"></div>
   </header>
   <div id="notice" hidden></div>
+  <select id="rollFilter" hidden style="margin:8px 16px;padding:8px;background:#242420;color:#f2dfbf;border:1px solid #90764b"></select>
   <main id="grid"></main>
   <div class="dock">
     <div id="progress" hidden>
@@ -417,6 +418,7 @@ async function load() {
     return b;
   }));
   seg.hidden = stores.length < 2;
+  buildRollFilter();
   $("app").hidden = false;
   if (!canWrite) { $("notice").textContent = L.noApi; $("notice").hidden = false; }
   buildKinds();
@@ -425,7 +427,33 @@ async function load() {
 
 // --- What there is to copy
 
-const visible = () => photos.filter(p => p.storage === storage);
+// A view filter for published GC2 film rolls, never an access restriction.
+const rollId = p => /^GC_ROLL_([a-f0-9]{32})_[0-9]{2}\.jpg$/i.exec(p.name)?.[1].toLowerCase() || "";
+const rollFilter = $("rollFilter");
+const visible = () => photos.filter(p => p.storage === storage && (!rollFilter.value || rollId(p) === rollFilter.value));
+function buildRollFilter() {
+  const counts = new Map();
+  for (const p of photos) {
+    const id = rollId(p);
+    if (id && p.storage === storage) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const last = rollFilter.value;
+  const all = L === T.it ? "Tutte le foto" : "All photos";
+  rollFilter.setAttribute("aria-label", L === T.it ? "Rullino" : "Film roll");
+  rollFilter.replaceChildren(new Option(all, ""));
+  for (const [id, n] of counts) {
+    rollFilter.add(new Option((L === T.it ? "Rullino " : "Roll ") + id.slice(0,8) + " · " + n, id));
+  }
+  if (counts.has(last)) rollFilter.value = last;
+  rollFilter.hidden = !counts.size;
+  selected.clear();
+  lastClicked = null;
+}
+rollFilter.onchange = () => {
+  selected.clear();
+  lastClicked = null;
+  render();
+};
 
 /** What to copy: "both", "jpeg" or "raw", remembered in this browser. */
 let kind = store.get("gc-kind") || "both";
@@ -602,6 +630,7 @@ function toggle(p, range) {
 
 /** Badges, selection and the buttons, without rebuilding the grid. */
 function update() {
+  rollFilter.disabled = busy;
   const list = visible();
   const byId = new Map(list.map(p => [String(p.id), p]));
   const known = dir || !canWrite;
@@ -815,6 +844,7 @@ $("vTrash").onclick = async () => {
     update();
   }
   photos = photos.filter(x => x.id !== p.id);
+  buildRollFilter();
   selected.delete(p.id);
   if (lastClicked === p.id) lastClicked = null;
   vList.splice(vIndex, 1);
@@ -1110,6 +1140,7 @@ $("trashSel").onclick = async () => {
     if (!r.ok) throw new Error(L.trashDenied);
     const gone = new Set(list.map(p => p.id));
     photos = photos.filter(p => !gone.has(p.id));
+    buildRollFilter();
     for (const id of gone) selected.delete(id);
     if (gone.has(lastClicked)) lastClicked = null;
     $("progress").hidden = false;

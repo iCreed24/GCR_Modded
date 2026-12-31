@@ -154,6 +154,40 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
         }
         add(toggle);note(detail);return toggle
     }
+    fun choice(caption:String,options:List<String>,initial:Int=0):()->Int {
+        section(caption)
+        var selected=initial
+        val row=LinearLayout(activity)
+        fun refresh() {
+            for(i in options.indices) {
+                val button=row.getChildAt(i) as Button
+                button.isSelected=i==selected
+                button.setTextColor(if(i==selected)amber else muted)
+                button.background=face(i==selected,false)
+            }
+        }
+        options.forEachIndexed { i,title ->
+            row.addView(key(title,false,false) {selected=i;refresh()},
+                LinearLayout.LayoutParams(0,dp(44),1f).apply {marginEnd=dp(2)})
+        }
+        add(row)
+        refresh()
+        return {selected}
+    }
+    /** Bit layout mirrors gccore/src/print_finish.h. All effects default off. */
+    fun printFinish():()->Int {
+        val levels=listOf("Off","Low","Med","High")
+        val leak=choice("Light leak",levels)
+        val drift=choice("Exposure variation",levels)
+        val dust=choice("Dust",levels)
+        val scratch=choice("Occasional scratch",levels)
+        val border=toggle("Inset border","Covers the outer edge of the print.")
+        val mark=toggle("Frame number","Print the exposure number on the lower left.")
+        return {
+            leak() or (drift() shl 2) or (dust() shl 4) or (scratch() shl 6) or
+                (if(border.isChecked)256 else 0) or (if(mark.isChecked)512 else 0)
+        }
+    }
     fun archiveRow(roll:FilmRoll,click:()->Unit) {
         val status=when {
             roll.ready -> "DEVELOPED"
@@ -170,7 +204,7 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
             contentDescription="${roll.name}, ${roll.loadedFilm}, ${roll.count} exposures, $status"
             setOnClickListener {dialog.dismiss();click()}
         }
-        row.addView(label("%02d\n/36".format(roll.count),16f,amber,true).apply {
+        row.addView(label("%02d\n/%02d".format(roll.count,roll.capacity),16f,amber,true).apply {
             gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE
             background=shape(recess,border)
         },LinearLayout.LayoutParams(dp(46),dp(54)))
@@ -200,22 +234,22 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
             else -> "LOADED"
         }
         line.addView(label(state,10f,amber,true),LinearLayout.LayoutParams(0,-2,1f))
-        line.addView(label("%02d/36".format(roll.count),20f,amber,true).apply {typeface=Typeface.MONOSPACE})
+        line.addView(label("%02d/%02d".format(roll.count,roll.capacity),20f,amber,true).apply {typeface=Typeface.MONOSPACE})
         card.addView(line,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(8)})
         val marks=object:View(activity) {
             private val p=Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(c:Canvas) {
-                val step=width/36f
-                for(i in 0 until 36) {
+                val step=width.toFloat()/roll.capacity
+                for(i in 0 until roll.capacity) {
                     p.color=if(i<roll.developed)amber else if(i<roll.count)0xFF8F7853.toInt() else border
                     val gap=minOf(dp(1).toFloat(),step*.25f)
                     c.drawRect(i*step,0f,(i+1)*step-gap,height.toFloat(),p)
                 }
             }
-        }.apply {contentDescription="${roll.count} of 36 exposed; ${roll.developed} developed"}
+        }.apply {contentDescription="${roll.count} of ${roll.capacity} exposed; ${roll.developed} developed"}
         card.addView(marks,LinearLayout.LayoutParams(-1,dp(14)).apply {topMargin=dp(5)})
         card.addView(label((if(roll.manualAdvance)"Manual advance" else "Automatic advance")+
-            (if(roll.dateImprint)" · Date imprint" else ""),11f,muted).apply {setPadding(0,dp(6),0,0)})
+            (if(roll.dateImprint)" · Date imprint" else "")+(if(roll.printOptions!=0)" · Print effects" else ""),11f,muted).apply {setPadding(0,dp(6),0,0)})
         add(card)
     }
 }

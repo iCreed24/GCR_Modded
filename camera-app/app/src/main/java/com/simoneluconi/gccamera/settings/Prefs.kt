@@ -73,6 +73,10 @@ class Prefs(private val context: Context) {
     val reviewMs get() = (sp.getString(REVIEW, "2")?.toLongOrNull() ?: 2L) * 1000L
     /** Idle time after which the viewfinder lets the screen go off (and the lens in); 0 = never. */
     val autoOffMs get() = (sp.getString(AUTO_OFF, "2")?.toLongOrNull() ?: 2L) * 60_000L
+    val filmSound get() = sp.getBoolean("film_sound",false)
+    val filmHaptics get() = sp.getBoolean("film_haptics",true)
+    val finderBlink get() = sp.getBoolean("finder_blink",true)
+    val filmMotion get() = sp.getBoolean("film_motion",true)
     val shutterSound get() = sp.getBoolean(SHUTTER_SOUND, true)
     /** Bluetooth photo remotes' keys (volume, media, Enter, Space, gamepad) take a photo. */
     val remoteShutter get() = sp.getBoolean(REMOTE_SHUTTER, true)

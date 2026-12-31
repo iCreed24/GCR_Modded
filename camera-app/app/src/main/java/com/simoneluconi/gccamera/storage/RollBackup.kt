@@ -113,7 +113,10 @@ class RollBackup(private val context:Context) {
         val manual=m.getBoolean("manualAdvance")
         val imprint=m.optBoolean("dateImprint",false)
         val frames=m.getJSONArray("frames")
-        check(frames.length() in 1..36)
+        val printOptions=if(m.has("printOptions"))m.get("printOptions") as Int else 0
+        check(printOptions in 0..1023)
+        val capacity=if(m.has("capacity")) m.get("capacity") as Int else 36
+        check(capacity in setOf(12,24,36) && frames.length() in 1..capacity)
         val ids=hashSetOf<String>()
         val staged=ArrayList<Staged>()
         val folder=RESTORE_FOLDER
@@ -189,7 +192,7 @@ class RollBackup(private val context:Context) {
             progress(restored.size,staged.size)
         }
         val roll=FilmRoll(id,name,stock,profile.id,lockedRecipe,recipeId,manual,false,started,finished,
-            restored.size,false,restored.count{it.output!=null},imprint)
+            restored.size,false,restored.count{it.output!=null},imprint,capacity,printOptions)
         store.restore(roll,restored)
         Log.i("GcRoll","restored roll=$id frames=${restored.size}")
         return id

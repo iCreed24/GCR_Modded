@@ -396,6 +396,14 @@ int main(int argc,char** argv) {
     jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
     assert(d.num_components==3 && d.image_width==4608 && d.image_height==3456);
     jpeg_destroy_decompress(&d); free(out); out=nullptr;
+    for(int style : {0,1,4}) {
+        unsigned char* second=nullptr; unsigned long bytes=0;
+        constexpr unsigned finish=(42u<<16)|(12u<<10)|1023u;
+        assert(filmJpeg(input,size,style,95,&out,&len,nullptr,nullptr,nullptr,true,nullptr,6,finish));
+        assert(filmJpeg(input,size,style,95,&second,&bytes,nullptr,nullptr,nullptr,false,nullptr,6,finish));
+        assert(bytes==len && !std::memcmp(out,second,len));
+        free(out); free(second); out=nullptr;
+    }
     recipe={}; recipe.base=2; recipe.contrast=-2; recipe.grain=3;
     FilmTimings timing;
     std::vector<uint32_t> thumbbuf(FILM_THUMB_EDGE*FILM_THUMB_EDGE,0);

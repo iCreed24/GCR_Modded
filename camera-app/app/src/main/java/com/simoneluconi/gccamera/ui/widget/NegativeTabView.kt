@@ -54,7 +54,26 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         }
     }
 
+    private var motion:ValueAnimator?=null
+    private var position=1f
+    private var rewinding=false
+    private var frames=0
+    private var loading=false
+    fun animateFilm(count:Int,rewind:Boolean=false,load:Boolean=false) {
+        motion?.cancel()
+        frames=count
+        rewinding=rewind
+        loading=load
+        motion=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=if(rewind)950L else if(load)650L else 350L
+            addUpdateListener { position=it.animatedValue as Float;invalidate() }
+            start()
+        }
+    }
+    fun stopFilm() { motion?.cancel();position=1f;invalidate() }
+
     override fun onDetachedFromWindow() {
+        stopFilm()
         cancelWind()
         super.onDetachedFromWindow()
     }
@@ -136,12 +155,15 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         c.drawRoundRect(rect,dp(4f),dp(4f),if(id==R.id.btn_advance) control else frame)
         c.drawRoundRect(rect,dp(4f),dp(4f),edge)
         if(id==R.id.btn_advance) {drawWind(c,w,h);return}
+        val moving=position<1f
         val vertical=quarterOf(contentRotation)%2==1
         val iconRoom=if(vertical) 0f else minOf(dp(31f),w*.25f)
         c.save()
         c.rotate(contentRotation,w/2,h/2)
         // Icon placed at the user's left, including when held upside down.
         if(!vertical) {
+            c.save()
+            if(loading && moving)c.translate(0f,-h*(1f-position))
             val x=dp(5f); val cy=h/2
             val cw=iconRoom-dp(5f)
             c.drawRoundRect(x+cw*.36f,cy-h*.40f,x+cw*.64f,cy-h*.29f,dp(1f),dp(1f),metalLight)
@@ -149,15 +171,43 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
             c.drawRect(x+dp(2f),cy-h*.22f,x+cw-dp(2f),cy+h*.23f,stock)
             c.drawRect(x+dp(2f),cy-h*.08f,x+cw-dp(2f),cy+h*.01f,amber)
             c.drawRoundRect(x,cy+h*.26f,x+cw,cy+h*.35f,dp(2f),dp(2f),metalLight)
+            c.restore()
+            if(moving) {
+                val length=if(rewinding)1f-position else position
+                val end=iconRoom+(w-iconRoom-dp(4f))*length
+                c.drawRect(iconRoom,h*.85f,end,h*.94f,stock)
+                val step=dp(8f)
+                var xHole=end-step
+                while(xHole>iconRoom) {
+                    c.drawRect(xHole,h*.87f,xHole+step*.5f,h*.92f,frame)
+                    xHole-=step
+                }
+            }
         }
         val cx=w/2+iconRoom/2
         val room=(if(vertical) h-dp(5f) else w-iconRoom-dp(12f)).coerceAtLeast(1f)
-        val heading=rollLabel.ifEmpty { context.getString(R.string.film_roll_label) }
+        val heading=when {
+            moving && rewinding -> "REWIND  %02d".format((frames*(1f-position)).toInt())
+            moving && loading -> "LOAD  %02d".format(frames)
+            moving -> "EXPOSED  %02d".format(frames)
+            else -> rollLabel.ifEmpty { context.getString(R.string.film_roll_label) }
+        }
         val fit=(room/label.measureText(heading).coerceAtLeast(1f)).coerceAtMost(1f)
         val dy=dp(9f)
         c.save(); c.scale(fit,fit,cx,h/2-dy)
-        c.drawText(heading,cx,centreBaseline(label,h/2-dy),label)
+        if(moving && !loading && !rewinding) {
+            val mid=h/2-dy
+            c.clipRect(0f,mid-dp(7f),w,mid+dp(7f))
+            val shift=dp(16f)*(1f-position)
+            c.drawText("EXPOSED  %02d".format(frames-1),cx,centreBaseline(label,mid+shift-dp(16f)),label)
+            c.drawText(heading,cx,centreBaseline(label,mid+shift),label)
+        } else c.drawText(heading,cx,centreBaseline(label,h/2-dy),label)
         c.restore()
+        if(rollLabel.isNotEmpty() && !vertical) {
+            // Paper memo holder behind the loaded stock name.
+            c.drawRect(iconRoom+dp(2f),h/2,w-dp(3f),h*.84f,control)
+            c.drawRect(iconRoom+dp(2f),h/2,iconRoom+dp(4f),h*.84f,amber)
+        }
         val shown=TextUtils.ellipsize(text,name,room,TextUtils.TruncateAt.END).toString()
         c.drawText(shown,cx,centreBaseline(name,h/2+dy),name)
         c.restore()

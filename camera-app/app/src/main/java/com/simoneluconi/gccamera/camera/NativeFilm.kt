@@ -9,5 +9,5 @@ object NativeFilm {
 
     @JvmStatic external fun preview(nv21: ByteArray, width: Int, height: Int, style: Int, recipe: IntArray?, step: Int, pixels: IntArray): Boolean
     /** timingsUs = decode, grade, encode, native thumbnail, workers, thumb width, thumb height. */
-    @JvmStatic external fun jpeg(input: ByteArray, style: Int, recipe: IntArray?, quality: Int, timingsUs: LongArray, thumbnailPixels: IntArray?, dateImprint: String? = null, orientation: Int = 1): ByteArray?
+    @JvmStatic external fun jpeg(input: ByteArray, style: Int, recipe: IntArray?, quality: Int, timingsUs: LongArray, thumbnailPixels: IntArray?, dateImprint: String? = null, orientation: Int = 1, finish: Int = 0): ByteArray?
 }

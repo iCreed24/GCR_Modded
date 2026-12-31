@@ -262,6 +262,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         advanceButton.setOnClickListener { advanceFilm() }
         filmSavingLabel = findViewById(R.id.film_saving)
         filmButton.setOnClickListener { showFilmLibrary() }
+        filmButton.setOnLongClickListener {showQuickFilm();true}
         overlay = findViewById(R.id.overlay)
         hud = findViewById(R.id.hud)
         status = findViewById(R.id.status)
@@ -429,6 +430,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     override fun onPause() {
+        filmButton.stopFilm()
         resumed = false
         if(!captureHold) rollRequested=false
         recipeDialog?.dismiss()
@@ -651,7 +653,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     override fun onShutter() {
         shutterAt = System.currentTimeMillis()
         shutterOrientation = orientation.exifOrientation
-        overlay.shutterBlink()
+        if(prefs.finderBlink)overlay.shutterBlink()
     }
 
     override fun onPictureTaken(jpeg: ByteArray, raw: ByteArray?, info: ShotInfo, frame: FrameInfo) {
@@ -913,7 +915,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         if(!roll.needsAdvance) {refreshRollCounter();return}
         runCatching {check(rollStore.advance(roll.id))}.onSuccess {
-            advanceButton.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            FilmTransport.wind(advanceButton,prefs.filmHaptics,prefs.filmSound)
         }.onFailure {rollToast("Advance failed")}
         refreshActiveRoll();refreshRollCounter()
     }
@@ -953,7 +955,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(roll==null) {
             panel.section("Selected film")
             panel.note(filmButton.text)
-            panel.action("Load 36-exposure film","Lock stock and start a roll",primary=true) {rollAction {loadRoll()}}
+            panel.action("Load film","Lock stock for 12, 24 or 36 frames",primary=true) {rollAction {loadRoll()}}
         } else {
             panel.rollHeader(roll)
             if(roll.pending) {
@@ -984,13 +986,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private fun confirmFinishRoll(id:String) {
         if(!rollAvailable())return
         val current=activeRoll?.takeIf {it.id==id && !it.pending} ?: return
-        val panel=RollPanel(this,"Finish ${current.count}/36?",onBack={rollAction {showRollLab()}})
+        val panel=RollPanel(this,"Finish ${current.count}/${current.capacity}?",onBack={rollAction {showRollLab()}})
         panel.rollHeader(current)
         panel.note("The unused exposures will be closed. The roll will wait in the film lab until you choose to develop it.")
         panel.footer("Keep shooting") {}
         panel.footer("Finish",primary=true) {rollAction {
             runCatching {check(rollStore.finish(id))}.onSuccess {
                 refreshActiveRoll();refreshRollCounter();refreshFormat();findLastShot()
+                rewindFilm(current.count)
                 rollToast("Roll stored in film lab")
             }.onFailure {rollToast("Cannot finish while a negative is pending")}
         }}
@@ -1001,22 +1004,27 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         if(!rollAvailable() || activeRoll!=null) return
         val selected=shot.filmLook
         val label=if(shot.film==FilmSimulation.CUSTOM)shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film)
-        val panel=RollPanel(this,"Load 36 exposures",onBack={rollAction {showRollLab()}})
+        val panel=RollPanel(this,"Load film",onBack={rollAction {showRollLab()}})
         panel.section("Film stock")
         panel.note(label)
+        val capacity=panel.choice("Exposures",listOf("12","24","36"),2)
         val name=panel.nameField(label.take(40))
         panel.section("Shooting")
         val manual=panel.toggle("Manual advance","Wind the lever after each exposure.")
         val date=panel.toggle("Date imprint","YY.MM.DD on developed photographs.")
-        panel.note("The film is locked for 36 exposures. Negatives stay on selected storage. No review until development. App removal may delete retained negatives.",warning=true)
+        panel.note("The film is locked until rewind. Negatives stay on selected storage. No review until development. App removal may delete retained negatives.",warning=true)
         panel.footer("Cancel") {}
+        panel.section("Optional print effects")
+        panel.note("Applied in the lab only. These choices stay with this roll.")
+        val readEffects=panel.printFinish()
         panel.footer("Load",primary=true,close=false) {
             try {
                 if(activeRoll!=null || captureHold || rollRequested || writer.filmBusy() || writer.labBusy() || !resumed) {
                     rollToast("Roll unavailable")
                 } else {
-                    activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked,date.isChecked)
+                    activeRoll=rollStore.start(name.text.toString(),label,selected.profile.id,selected.recipe?.encode(),selected.recipeId,manual.isChecked,date.isChecked,12*(capacity()+1),readEffects())
                     setShot(shot);hideReview();clearLastShot();refreshRollCounter();refreshFormat();panel.dialog.dismiss()
+                    if(prefs.filmMotion)filmButton.animateFilm(checkNotNull(activeRoll).capacity,load=true)
                 }
             } catch(e:Exception) {rollToast("Cannot load roll; enter a valid name")}
         }
@@ -1039,7 +1047,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         panel.rollHeader(r)
         panel.section("Film lab")
         if(r.ready) {
-            panel.action("Browse filmstrip",primary=true) {rollAction {browseRoll(id)}}
+            panel.action("Browse filmstrip","View originals or print a new interpretation",primary=true) {rollAction {browseRoll(id)}}
+            panel.action("Export developed JPEGs","ZIP of original prints only") {rollAction {exportRoll(id,false,true)}}
+            panel.action("Share developed roll","Choose a transfer app · JPEGs may include location") {rollAction {shareRoll(id)}}
             panel.action("Contact sheet") {rollAction {showContactSheet(id)}}
         } else if(r.count>0)panel.action("Develop ${r.developed}/${r.count}",primary=true) {rollAction {
             var stopped=RollDevelopmentPolicy.Stop.NONE
@@ -1099,17 +1109,17 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             }
         }
     }
-    private fun exportRoll(id:String,sheet:Boolean) {
+    private fun exportRoll(id:String,sheet:Boolean,positives:Boolean=false) {
         if(!rollAvailable())return
-        val r=rollStore.get(id)?.takeIf {if(sheet)it.ready else it.finishedAt!=null && !it.pending && it.count>0} ?: return
+        val r=rollStore.get(id)?.takeIf {if(sheet || positives)it.ready else it.finishedAt!=null && !it.pending && it.count>0} ?: return
         val name=r.name.replace(Regex("[^a-zA-Z0-9 _-]"),"_").take(40)
         pendingRollExport=id
         try {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type=if(sheet)"image/jpeg" else "application/zip"
-                putExtra(Intent.EXTRA_TITLE,"${name}_${id.take(8)}"+if(sheet)"_contact.jpg" else ".zip")
-            },if(sheet)ROLL_SHEET_EXPORT else ROLL_ARCHIVE_EXPORT)
+                putExtra(Intent.EXTRA_TITLE,"${name}_${id.take(8)}"+if(sheet)"_contact.jpg" else if(positives)"_prints.zip" else ".zip")
+            },if(sheet)ROLL_SHEET_EXPORT else if(positives)ROLL_PRINTS_EXPORT else ROLL_ARCHIVE_EXPORT)
         } catch(_:ActivityNotFoundException) {
             pendingRollExport=null;rollToast("No file picker available")
         }
@@ -1162,13 +1172,137 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }}
         rollDialog(panel.dialog)
     }
+    private fun shareRoll(id:String) {
+        if(!rollAvailable() || rollStore.get(id)?.ready!=true)return
+        val photos=ArrayList<Uri>()
+        writer.runLab({
+            val roll=checkNotNull(rollStore.get(id))
+            val frames=rollStore.frames(id)
+            check(roll.ready && frames.size==roll.count)
+            for(frame in frames) {
+                val uri=lab.viewDeveloped(frame)
+                check(uri.scheme=="content" && uri.authority=="media")
+                photos.add(uri)
+            }
+        }) {ok->
+            if(!ok || photos.isEmpty())rollToast("Check roll files before sharing")
+            else if(rollAvailable()) {
+                val send=Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type="image/jpeg"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM,photos)
+                    clipData=android.content.ClipData.newRawUri("Developed roll",photos.first()).apply {
+                        for(i in 1 until photos.size)addItem(android.content.ClipData.Item(photos[i]))
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {startActivity(Intent.createChooser(send,"Share developed JPEGs"))}
+                    .onFailure {rollToast("No transfer app available")}
+            }
+        }
+    }
+
+    private fun choosePrint(frame:RollFrame) {
+        if(!rollAvailable() || frame.discarded || rollStore.get(frame.rollId)?.ready!=true)return
+        val panel=RollPanel(this,"Print frame %02d".format(frame.number),onBack={rollAction {browseRoll(frame.rollId)}})
+        fun option(name:String,recipe:FilmRecipe) {
+            panel.action(name) {rollAction {tunePrint(frame,name,recipe)}}
+        }
+        panel.note("Start from the retained JPEG. Camera white balance is already baked in.")
+        when(frame.style) {
+            5 -> option("Loaded recipe",FilmRecipe.decode(frame.recipe))
+            in 1..4 -> option("Loaded look",FilmRecipe(base=frame.style))
+        }
+        option("Neutral",FilmRecipe())
+        val quick=stockBrowser.quickLoad()
+        if(quick.isNotEmpty()) {
+            panel.section("Favorites & recent")
+            quick.forEach {option(it.name,it.recipe)}
+        }
+        if(recipes.recipes.isNotEmpty()) {
+            panel.section("My recipes")
+            recipes.ordered().forEach {option(it.name,it.recipe)}
+        }
+        panel.section("Stock families")
+        FilmStockCatalog.all.groupBy {it.kind}.forEach { (kind,stocks) ->
+            panel.action(kind.name,"${stocks.size} stocks") {rollAction {
+                val list=RollPanel(this,kind.name,onBack={rollAction {choosePrint(frame)}})
+                stocks.forEach {stock ->
+                    list.action(stock.name) {rollAction {tunePrint(frame,stock.name,stock.recipe)}}
+                }
+                rollDialog(list.dialog)
+            }}
+        }
+        rollDialog(panel.dialog)
+    }
+
+    private fun tunePrint(frame:RollFrame,name:String,base:FilmRecipe) {
+        if(!rollAvailable())return
+        val panel=RollPanel(this,"Darkroom · %02d".format(frame.number),onBack={rollAction {choosePrint(frame)}})
+        panel.note("$name · Full-size copy in the roll’s DCIM folder. Original and first print stay intact.")
+        val steps=listOf("−2","−1","0","+1","+2")
+        val contrast=panel.choice("Contrast adjustment",steps,2)
+        val warmth=panel.choice("Warmth adjustment",steps,2)
+        val grain=panel.choice("Grain",listOf("0","1","2","3","4"),base.grain)
+        val readEffects=panel.printFinish()
+        panel.footer("Cancel") {}
+        panel.footer("Save copy",primary=true) {
+            val recipe=base.copy(contrast=(base.contrast+contrast()-2).coerceIn(-4,4),
+                warmth=(base.warmth+warmth()-2).coerceIn(-4,4),grain=grain(),kelvin=0)
+            val options=readEffects()
+            rollAction {savePrint(frame,recipe,options)}
+        }
+        rollDialog(panel.dialog)
+    }
+
+    private fun savePrint(frame:RollFrame,recipe:FilmRecipe,options:Int) {
+        if(!rollAvailable())return
+        controller.pause(0)
+        writer.runDevelopment(frame.rollId,0,1,{session->
+            check(controller.awaitPaused(3000))
+            lab.reprint(frame.rollId,frame.id,recipe,options) {session.pauseRequested()}
+            session.completed=1
+        }) {ok->
+            rollToast(if(ok)"Print saved in DCIM" else "Print stopped · check power, temperature and storage")
+            if(resumed) {
+                main.removeCallbacks(developmentWatch)
+                developmentWatch.run()
+                showRoll(frame.rollId)
+            }
+        }
+        suspendForDevelopment(alreadyPaused=true)
+    }
+
     private fun browseRoll(id:String) {
         if(!rollAvailable() || rollStore.get(id)?.ready!=true)return
         val frames=rollStore.frames(id)
-        val dialog=RollViewer.create(this,frames,lab) {libraryDialog=null}
+        val dialog=RollViewer.create(this,frames,lab,{frame ->
+            rollAction {choosePrint(frame)}
+        }) {libraryDialog=null}
         libraryDialog=dialog
         dialog.show()
         dialog.window?.setLayout(-1,-1)
+    }
+
+    private fun rewindFilm(frames:Int) {
+        if(prefs.filmMotion)filmButton.animateFilm(frames,rewind=true)
+        FilmTransport.wind(filmButton,prefs.filmHaptics,prefs.filmSound,true)
+    }
+
+    private fun showQuickFilm() {
+        if(!rollAvailable())return
+        val stocks=stockBrowser.quickLoad()
+        if(activeRoll!=null || rollError || stocks.isEmpty() || caps?.films?.available?.contains(FilmSimulation.CUSTOM)!=true) {
+            if(rollError)showRollLab() else showFilmLibrary()
+            return
+        }
+        cancelCountdown();hideReview();hideQuickMenu();releaseZoom()
+        if(halfPressed)halfRelease()
+        val panel=RollPanel(this,"Favorites & recent")
+        for(stock in stocks)panel.action(stock.name,primary=stock.id in stockBrowser.favorites) {
+            rollAction {if(activeRoll==null && !rollError)selectStock(stock)}
+        }
+        panel.footer("All film") {rollAction {showFilmLibrary()}}
+        rollDialog(panel.dialog)
     }
 
     private fun showFilmLibrary() {
@@ -1358,7 +1492,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             }
             return
         }
-        if(requestCode==ROLL_SHEET_EXPORT || requestCode==ROLL_ARCHIVE_EXPORT) {
+        if(requestCode==ROLL_PRINTS_EXPORT || requestCode==ROLL_SHEET_EXPORT || requestCode==ROLL_ARCHIVE_EXPORT) {
             val id=pendingRollExport;pendingRollExport=null
             val uri=data?.data
             if(resultCode!=RESULT_OK || uri==null || id==null)return
@@ -1367,7 +1501,11 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             rollToast(if(sheet)"Saving contact sheet" else "Exporting roll ZIP")
             writer.runLab({
                 val exporter=RollExport(applicationContext)
-                if(sheet)exporter.writeSheet(id,uri) else exporter.archive(id,uri)
+                when(requestCode) {
+                    ROLL_SHEET_EXPORT -> exporter.writeSheet(id,uri)
+                    ROLL_PRINTS_EXPORT -> exporter.positives(id,uri)
+                    else -> exporter.archive(id,uri)
+                }
             }) {ok->
                 rollToast(if(ok)"Export complete" else "Export failed; destination may be incomplete")
                 if(resumed)refreshRollCounter()
@@ -2160,13 +2298,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         overlay.grid = if(minimal) "off" else prefs.grid
         overlay.levelEnabled = !minimal && prefs.level
         overlay.invalidate()
-        histogram.visibility = if (prefs.showHistogram) View.VISIBLE else View.GONE
+        histogram.visibility = if (!minimal && prefs.showHistogram) View.VISIBLE else View.GONE
         status.minimal=minimal
         status.invalidate()
         exposureWheel.detentDegrees=prefs.dialDetent
         exposureWheel.tactile=prefs.dialHaptics
         refreshRollCounter()
-        controller.configureFinder(prefs.filmDetail, prefs.filmEco, prefs.showHistogram)
+        controller.configureFinder(prefs.filmDetail, prefs.filmEco, !minimal && prefs.showHistogram)
         if (!prefs.filmDetail) detailBitmap = null
         controller.setPreviewDoubleBuffer(prefs.filmDoubleBuffer)
         controller.setFramesEnabled(framesWanted())
@@ -2256,8 +2394,12 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 if(!ok) rollToast("Negative save failed; frame not confirmed")
                 if(resumed) {
                     refreshActiveRoll(); refreshRollCounter(); refreshStorage(); refreshFormat()
-                    if(ok && roll?.count == 35 && activeRoll == null && !rollError) {
+                    if(ok && roll!=null && roll.count+1 == roll.capacity && activeRoll == null && !rollError) {
+                        rewindFilm(roll.capacity)
                         rollToast(getString(R.string.roll_in_lab))
+                    } else if(ok && roll!=null && activeRoll?.id==roll.id && !rollError) {
+                        if(prefs.filmMotion)filmButton.animateFilm(roll.count+1)
+                        if(!roll.manualAdvance)FilmTransport.wind(filmButton,prefs.filmHaptics,prefs.filmSound)
                     }
                     if(!ok && activeRoll?.pending==true)recoverRoll()
                 }
@@ -2317,22 +2459,22 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             else -> "Film already advanced"
         }
         activeRoll?.let {
-            status.rollCount="%02d/36".format(it.count)
+            status.rollCount="%02d/%02d".format(it.count,it.capacity)
             status.rollStatus=when {
                 savingNegative -> "SAVE"
                 it.pending -> "RECOVER"
-                it.count>=36 -> "END"
+                it.count>=it.capacity -> "END"
                 it.needsAdvance -> "WIND"
-                it.count==35 -> "LAST"
+                it.count+1==it.capacity -> "LAST"
                 else -> ""
             }
             status.invalidate()
             filmButton.rollLabel=when {
                 savingNegative -> "SAVING %02d".format(it.count + 1)
                 it.pending -> "RECOVER ROLL"
-                it.needsAdvance -> "WIND · %02d LEFT".format(36 - it.count)
-                it.count == 35 -> "LAST FRAME"
-                else -> "FRAME %02d · %02d LEFT".format(it.count + 1, 36 - it.count)
+                it.needsAdvance -> "WIND · %02d LEFT".format(it.capacity - it.count)
+                it.count+1 == it.capacity -> "LAST FRAME"
+                else -> "FRAME %02d · %02d LEFT".format(it.count + 1, it.capacity - it.count)
             }
             return
         }
@@ -2591,6 +2733,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         private const val ROLL_SHEET_EXPORT=863
         private const val ROLL_ARCHIVE_EXPORT=864
         private const val ROLL_ARCHIVE_IMPORT=865
+        private const val ROLL_PRINTS_EXPORT=866
         private const val TAG = "GcCamera"
         private const val EXTRA_ZOOM = "zoom"
         private const val ACTION_TEST_SHOT = "com.simoneluconi.gccamera.TEST_SHOT"

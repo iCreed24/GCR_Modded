@@ -124,6 +124,23 @@ object JpegMeta {
         for(r in src.keep) out.write(graded,r.first,r.last-r.first+1)
     }
 
+    /** Clean print metadata. Do not copy the source thumbnail, GPS or roll identity. */
+    fun writePrint(out:OutputStream,graded:ByteArray,orientation:Int,recipe:String,finish:Int) {
+        require(orientation in 1..8)
+        val src=parse(graded)
+        val tags=Ifd().apply {
+            short(0x0112,orientation)
+            ascii(0x0131,"GC Camera Films")
+            ascii(0x010e,"Darkroom $recipe / $finish")
+        }
+        val tiff=Le(8+tags.size)
+        tiff.u8('I'.code).u8('I'.code).u16(42).u32(8L)
+        tags.write(tiff,8,0)
+        out.write(byteArrayOf(0xff.toByte(),0xd8.toByte()))
+        out.write(checkNotNull(segment(0xe1,EXIF_ID+tiff.bytes)))
+        for(r in src.keep)out.write(graded,r.first,r.last-r.first+1)
+    }
+
     /** Read only JPEG header segments, with a strict 1 MiB header budget. */
     private fun metadata(input:java.io.InputStream, visit:(ByteArray)->Unit) {
         val d=java.io.DataInputStream(input)

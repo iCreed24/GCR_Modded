@@ -112,6 +112,12 @@
             app:title="@string/pref_hud_style"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="true" app:iconSpaceReserved="false"
+            app:key="film_motion" app:title="@string/pref_film_motion" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="true" app:iconSpaceReserved="false"
+            app:key="finder_blink" app:title="@string/pref_finder_blink" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="true"
             app:iconSpaceReserved="false"
             app:key="film_double_buffer"
@@ -218,6 +224,12 @@
             app:iconSpaceReserved="false"
             app:key="shutter_sound"
             app:title="@string/pref_shutter_sound" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="true" app:iconSpaceReserved="false"
+            app:key="film_haptics" app:title="@string/pref_film_haptics" />
+        <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
+            app:defaultValue="false" app:iconSpaceReserved="false"
+            app:key="film_sound" app:title="@string/pref_film_sound" />
         <SwitchPreferenceCompat app:layout="@layout/camera_preference" app:widgetLayout="@layout/camera_switch_widget"
             app:defaultValue="false"
             app:iconSpaceReserved="false"

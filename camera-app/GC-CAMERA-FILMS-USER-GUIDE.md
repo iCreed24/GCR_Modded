@@ -4,6 +4,8 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
+**v1.22-alpha1 · code 46** adds Send to phone inside developed rolls. Update the Films APK in place. No firmware, Gallery update or database migration is required. The app now requests network access for a temporary Wi-Fi listener.
+
 **v1.21-alpha2 · code 45** changes the viewer and sheet decoder for a reported blank 12-frame roll. It uses Android's image decoder, with independent streams for the fallback. A changed MediaStore ID can be looked up again for preview using exact filename and embedded frame and roll identity. This lookup does not change the saved link used by backup and deletion. Keep all originals. This update has no database migration from codes 43–44.
 
 ### Check a blank strip
@@ -17,7 +19,15 @@ Reopen the existing roll from **Film lab / archive → Browse filmstrip**. Try f
 
 ### Transfer to iPhone
 
-Use **GC Gallery → Wi-Fi transfer** on a trusted network. Set a password before Start. On the iPhone join the same Wi-Fi or use the camera's own hotspot, then enter the exact displayed HTTPS address in Safari. The host uses a self-signed certificate. Verify the camera address and network. Download one JPEG first, then use Files → Downloads → Share → Save Image to add it to Photos. Stop the transfer afterward. iPhone does not list Bluetooth Object Push among its [supported profiles](https://support.apple.com/en-us/102842).
+For a roll, join the same private Wi-Fi on both devices. Guest networks may isolate devices.
+
+1. In **GC Camera Films → Film lab / archive**, open a fully developed roll and tap **Send to phone**. The original developed files must still be available and verifiable. A preview recovered after a card rescan may still fail this check.
+2. Scan the QR with the iPhone Camera and open Safari. Keep the QR private. It grants access to this roll for up to 15 minutes. The camera uses a self-signed certificate. Check that the address and port match the camera. Close the page if unsure or on an untrusted network.
+3. Leave all frames checked or deselect individual numbers. Tap **Download selected JPEGs · ZIP**. The camera streams the developed JPEGs unchanged, including any GPS metadata. No private negatives or backup database are included.
+4. Keep the transfer panel open until Safari finishes. Closing it, leaving the app or reaching 15 minutes stops the server and can interrupt the download. If interrupted, reopen Send, rescan and retry. Downloads do not resume.
+5. In **Files → Downloads**, tap the ZIP. Open the extracted folder, choose **Select → Select All → Share → Save Images**. Check the count and open a photo before removing any copies. Tap **Stop transfer** on the camera.
+
+For standalone photos, use **GC Gallery → Wi-Fi transfer** on a trusted network. Set a password before Start. On the iPhone join the same Wi-Fi or use the camera's own hotspot, then enter the exact displayed HTTPS address in Safari. The host uses a self-signed certificate. Verify the camera address and network. Download one JPEG first, then use Files → Downloads → Share → Save Image to add it to Photos. Stop the transfer afterward. iPhone does not list Bluetooth Object Push among its [supported profiles](https://support.apple.com/en-us/102842).
 
 ### Earlier builds
 

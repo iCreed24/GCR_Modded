@@ -6,6 +6,7 @@ plugins {
 // Wi-Fi. A library: the host app gives it the photos through PhotoSource (README.md).
 // Framework only, no AndroidX.
 android {
+    sourceSets.getByName("main").kotlin.srcDir("src/wire/java")
     namespace = "com.simoneluconi.gctransfer"
     compileSdk = 37
 

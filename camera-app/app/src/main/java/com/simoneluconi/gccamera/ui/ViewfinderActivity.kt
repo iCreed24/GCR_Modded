@@ -1053,6 +1053,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         panel.section("Film lab")
         if(r.ready) {
             panel.action("Browse filmstrip","View originals or print a new interpretation",primary=true) {rollAction {browseRoll(id)}}
+            panel.action("Send to phone","Wi-Fi · One ZIP · JPEGs may include location") {rollAction {sendRoll(id)}}
             panel.action("Export developed JPEGs","ZIP of original prints only") {rollAction {exportRoll(id,false,true)}}
             panel.action("Share developed roll","Choose a transfer app · JPEGs may include location") {rollAction {shareRoll(id)}}
             panel.action("Contact sheet") {rollAction {showContactSheet(id)}}
@@ -1201,6 +1202,33 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }}
         rollDialog(panel.dialog)
     }
+    private fun sendRoll(id:String) {
+        if (!rollAvailable()) return
+        var frames = emptyList<RollFrame>()
+        writer.runLab({
+            val roll = checkNotNull(rollStore.get(id))
+            check(roll.ready)
+            frames = rollStore.frames(id).sortedBy { it.number }
+            check(frames.size == roll.count && frames.size in 1..36)
+            frames.forEachIndexed { index, frame ->
+                check(frame.committed && frame.number == index + 1)
+                lab.viewDeveloped(frame)
+            }
+        }) { ok ->
+            if (!ok) rollToast("Check developed roll files and storage card")
+            else if (rollAvailable()) {
+                val sender = RollSender(this, id, frames)
+                val dialog = sender.panel.dialog
+                rollDialog(dialog)
+                dialog.setOnDismissListener {
+                    sender.close()
+                    if (libraryDialog === dialog) libraryDialog = null
+                }
+                sender.start()
+            }
+        }
+    }
+
     private fun shareRoll(id:String) {
         if(!rollAvailable() || rollStore.get(id)?.ready!=true)return
         val photos=ArrayList<Uri>()

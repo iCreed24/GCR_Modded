@@ -2,14 +2,10 @@ package com.simoneluconi.gccamera.storage
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
-import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -33,34 +29,13 @@ class RollExport(private val context: Context) {
         return roll to frames
     }
     private fun open(uri:Uri):InputStream=checkNotNull(resolver.openInputStream(uri))
-    private fun thumb(uri:Uri):Bitmap {
-        val orientation=open(uri).use {ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)}
-        val bounds=BitmapFactory.Options().apply {inJustDecodeBounds=true}
-        open(uri).use {BitmapFactory.decodeStream(it,null,bounds)}
-        check(bounds.outWidth>0 && bounds.outHeight>0)
-        var sample=1
-        while(maxOf(bounds.outWidth,bounds.outHeight)/sample>480)sample*=2
-        val bmp=checkNotNull(open(uri).use {BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply {
-            inSampleSize=sample;inPreferredConfig=Bitmap.Config.RGB_565
-        })})
-        val matrix=Matrix()
-        when(orientation) {
-            2->matrix.setScale(-1f,1f);3->matrix.setRotate(180f);4->matrix.setScale(1f,-1f)
-            5->{matrix.setRotate(90f);matrix.postScale(-1f,1f)}
-            6->matrix.setRotate(90f)
-            7->{matrix.setRotate(-90f);matrix.postScale(-1f,1f)}
-            8->matrix.setRotate(-90f)
-        }
-        if(matrix.isIdentity)return bmp
-        return try {Bitmap.createBitmap(bmp,0,0,bmp.width,bmp.height,matrix,true).also {if(it!==bmp)bmp.recycle()}}
-        catch(t:Throwable) {bmp.recycle();throw t}
-    }
-    /** A maximum 1200x1108 sheet and one sampled thumbnail, never 36 full bitmaps. */
+    /** A maximum 1200x1108 sheet plus one sampled thumbnail. */
     fun contactSheet(id:String):Bitmap {
         val (roll,frames)=finished(id)
-        val cols=if(frames.size<=12)4 else 6;val cellW=192;val cellH=166;val margin=24;val head=88
-        val rows=(frames.size+cols-1)/cols
-        val sheet=Bitmap.createBitmap(cols*cellW+margin*2,head+rows*cellH+margin,Bitmap.Config.ARGB_8888)
+        val grid=SheetGrid(frames.size)
+        val cols=grid.columns;val cellW=grid.cellWidth;val cellH=grid.cellHeight
+        val margin=grid.margin;val head=grid.header
+        val sheet=Bitmap.createBitmap(grid.width,grid.height,Bitmap.Config.ARGB_8888)
         try {
             val c=Canvas(sheet);c.drawColor(0xff191610.toInt())
             val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {color=0xffefdfbf.toInt();textSize=28f}
@@ -69,11 +44,19 @@ class RollExport(private val context: Context) {
             fun heading(value:String,y:Float) {
                 c.drawText(value.take(p.breakText(value,true,room,null)),margin.toFloat(),y,p)
             }
-            heading(roll.name,36f)
+            p.typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+            val serial=roll.id.take(8).uppercase(Locale.US)
+            p.textSize=18f
+            p.color=0xffe8b361.toInt()
+            c.drawText(serial,sheet.width-margin-p.measureText(serial),34f,p)
+            p.textSize=28f
+            p.color=0xfff2e9d6.toInt()
+            c.drawText(roll.name.take(p.breakText(roll.name,true,room-132f,null)),margin.toFloat(),36f,p)
             p.textSize=20f
             p.typeface=android.graphics.Typeface.MONOSPACE
             p.color=0xffe8b361.toInt()
             heading("${frames.size}/${roll.capacity}   $date   ${roll.loadedFilm}",64f)
+            c.drawRect(margin.toFloat(),73f,(sheet.width-margin).toFloat(),75f,p)
             p.textSize=17f
             for((i,frame) in frames.withIndex()) {
                 val x=margin+(i%cols)*cellW;val y=head+(i/cols)*cellH
@@ -81,7 +64,7 @@ class RollExport(private val context: Context) {
                 c.drawRect(x+1f,y-5f,x+cellW-1f,y+158f,p)
                 p.color=0xffce9d55.toInt()
                 for(hole in 0..7)c.drawRect(x+46f+hole*18,y+142f,x+56f+hole*18,y+150f,p)
-                val b=thumb(lab.viewDeveloped(frame))
+                val b=RollImage.decode(checkNotNull(resolver.openFileDescriptor(lab.viewDeveloped(frame),"r")),480)
                 try {
                     val scale=minOf((cellW-12f)/b.width,132f/b.height)
                     val w=b.width*scale;val h=b.height*scale

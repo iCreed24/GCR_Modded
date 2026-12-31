@@ -1366,6 +1366,12 @@ class CameraController(private val listener: Listener) {
     }
 
     private fun releaseCamera() {
+        // UI deliveries own their local array until completion. Drop the reusable
+        // references only on actual camera release, never between shots.
+        detailPixels=null
+        filmPixels=null
+        filmSavePixels=null
+        detail.clear()
         stopLive()
         handler.removeCallbacks(focusTimeout)
         handler.removeCallbacks(bracketTimeout)

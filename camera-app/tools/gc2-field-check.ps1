@@ -91,8 +91,9 @@ $rc5 = ($version -match '^\s*versionCode=40\b') -and ($version -match '^\s*versi
 $daylight = ($version -match '^\s*versionCode=41\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.17-alpha1\s*$')
 $selectBuild = ($version -match '^\s*versionCode=42\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.17-alpha2\s*$')
 $labBuild = ($version -match '^\s*versionCode=43\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.19-alpha1\s*$')
-if (-not ($rc5 -or $daylight -or $selectBuild -or $labBuild)) {
-    throw 'Expected GC Camera Films RC5 (40), Daylight (41), Select (42) or Darkroom (43).'
+$refinedBuild = ($version -match '^\s*versionCode=44\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.21-alpha1\s*$')
+if (-not ($rc5 -or $daylight -or $selectBuild -or $labBuild -or $refinedBuild)) {
+    throw 'Expected GC Camera Films RC5 (40), Daylight (41), Select (42), Darkroom (43) or Refined (44).'
 }
 $appProcess = Read-Gc2Process
 $stamp = ((& $adbExe -s $Serial shell date '+%s') | Out-String).Trim()

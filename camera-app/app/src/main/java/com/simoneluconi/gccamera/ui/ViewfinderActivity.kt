@@ -3,7 +3,6 @@
 package com.simoneluconi.gccamera.ui
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -70,6 +69,7 @@ import com.simoneluconi.gccamera.settings.Prefs
 import com.simoneluconi.gccamera.settings.SettingsActivity
 import com.simoneluconi.gccamera.storage.CaptureTags
 import com.simoneluconi.gccamera.storage.FilmRoll
+import com.simoneluconi.gccamera.storage.SheetGrid
 import com.simoneluconi.gccamera.storage.RollStore
 import com.simoneluconi.gccamera.storage.RollSafetyPolicy
 import com.simoneluconi.gccamera.storage.RollDevelopmentPolicy
@@ -95,7 +95,6 @@ import com.simoneluconi.gccamera.ui.widget.ValueRowView
 import com.simoneluconi.gccamera.ui.widget.ViewfinderOverlayView
 import com.simoneluconi.gccamera.ui.widget.ViewfinderOverlayView.Af
 import com.simoneluconi.gccamera.ui.widget.ZoomBarView
-import com.simoneluconi.gccamera.ui.widget.quarterOf
 import java.util.Date
 import java.util.concurrent.Executors
 import kotlin.math.pow
@@ -120,6 +119,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var rollRequested=false
     private var rollError=false
     private var labCameraSuspended=false
+    private var filmstripOpen=false
     private var labProgressDialog:android.app.Dialog?=null
     private lateinit var orientation: OrientationSensor
     private lateinit var geo: GeoTagger
@@ -206,9 +206,6 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     private var lastShot: Uri? = null
     /** Bumped by every setLastShot, so a slower findLastShot cannot undo a newer save. */
     private var lastShotGen = 0
-    private lateinit var rotatingViews: List<View>
-    private var uiRotation = 0f
-    private var rotationAnim: ValueAnimator? = null
     private var countdownLeft = 0
     private var shutterAt = 0L
     /** How the camera was held when the shutter fired (the JPEG arrives 1–3 s later). */
@@ -283,9 +280,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             if(r-l!=orr-ol || b-t!=ob-ot) layoutHud()
         }
 
-        orientation = OrientationSensor(this, overlay::setRoll, ::rotateUi)
-        // The labels turn, not the buttons: a wide button turned sideways overlapped its neighbours
-        rotatingViews = listOf(findViewById<View>(R.id.label_fn), findViewById<View>(R.id.label_settings), quickMenu)
+        orientation = OrientationSensor(this, overlay::setRoll)
         geo = GeoTagger(this) { updateGps(it) }
 
         preview.holder.addCallback(this)
@@ -367,7 +362,6 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         override fun onReceive(context: Context, i: Intent) {
             // Turns the UI as if the camera were held so (0, -90, 90, 180), until the sensor
             // sees the next real change
-            if (i.hasExtra("ui_rotation")) rotateUi(i.getIntExtra("ui_rotation", 0))
             val c = caps ?: return
             i.getStringExtra("params")?.let { list ->
                 controller.setTestParams(list.split(';').mapNotNull { kv ->
@@ -431,12 +425,13 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     override fun onPause() {
         filmButton.stopFilm()
+        filmstripOpen=false
         resumed = false
         if(!captureHold) rollRequested=false
         recipeDialog?.dismiss()
         libraryDialog?.dismiss()
         libraryActionDialog?.dismiss()
-        clearFilmPreview()
+        releaseFinderImages()
         cancelCountdown()
         hideQuickMenu()
         hideReview()
@@ -539,7 +534,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             labCameraSuspended=true
             cancelCountdown();hideReview();hideQuickMenu();releaseZoom()
             halfPressed=false;overlay.af=Af.NONE
-            clearFilmPreview()
+            releaseFinderImages()
             if(!alreadyPaused)controller.pause(0)
             refreshRollCounter()
             Log.i("GcRoll","development camera=pause-requested")
@@ -704,9 +699,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     override fun onFilmPreview(look: FilmLook, step: Int, pixels: IntArray?) {
-        if (!resumed || writer.development!=null || shot.filmLook != look || captureHold) return
+        if (!resumed || filmstripOpen || writer.development!=null || shot.filmLook != look || captureHold) return
         if (pixels == null) return // a transient failure must not reveal the ungraded feed
-        if (step !in 1..3 || (step == 1 && !halfPressed)) return
+        if (step !in 1..3 || (step == 1 && !halfPressed) || (step == 3 && halfPressed)) return
         val w = CameraController.PREVIEW_W / step
         val h = CameraController.PREVIEW_H / step
         if (pixels.size != w * h) return
@@ -794,6 +789,16 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             filmPreview.setImageDrawable(null)
         }
         filmPreview.visibility = View.VISIBLE
+    }
+
+    private fun releaseFinderImages() {
+        clearFilmPreview()
+        filmPreview.setImageDrawable(null)
+        filmBitmap=null
+        filmBitmapLook=null
+        filmSaveBitmap=null
+        filmFullBitmap=null
+        detailBitmap=null
     }
 
     private fun clearFilmPreview() {
@@ -1084,6 +1089,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
     private fun showContactSheet(id:String) {
         if(!rollAvailable())return
+        val frameCount=rollStore.get(id)?.takeIf {it.ready}?.count ?: return
         var sheet:Bitmap?=null
         rollToast("Creating contact sheet")
         writer.runLab({sheet=RollExport(applicationContext).contactSheet(id)}) {ok->
@@ -1099,10 +1105,33 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
                 maxHeight=(resources.displayMetrics.heightPixels*.62f).toInt()
             }
             val panel=RollPanel(this,"Contact sheet",onBack={rollAction {showRoll(id)}})
+            val grid=SheetGrid(frameCount)
+            panel.note("Tap a frame to open the filmstrip.")
+            image.contentDescription="Open a frame from the contact sheet"
+            image.setOnTouchListener {_,event->
+                if(event.actionMasked==android.view.MotionEvent.ACTION_UP) {
+                    val matrix=android.graphics.Matrix()
+                    val point=floatArrayOf(event.x,event.y)
+                    if(image.imageMatrix.invert(matrix)) {
+                        matrix.mapPoints(point)
+                        val d=image.drawable
+                        if(d!=null && d.intrinsicWidth>0 && d.intrinsicHeight>0) {
+                            val index=grid.frameAt((point[0]*grid.width/d.intrinsicWidth).toInt(),
+                                (point[1]*grid.height/d.intrinsicHeight).toInt())
+                            if(index!=null) {
+                                panel.dialog.dismiss()
+                                rollAction {browseRoll(id,index)}
+                            }
+                        }
+                    }
+                }
+                true
+            }
             panel.add(image)
             panel.footer("Export JPEG",primary=true) {rollAction {exportRoll(id,true)}}
             val dialog=panel.dialog
             rollDialog(dialog)
+            dialog.window?.setLayout((window.decorView.width*.80f).toInt(),window.decorView.height)
             dialog.setOnDismissListener {
                 image.setImageDrawable(null);bitmap.recycle()
                 if(libraryDialog===dialog)libraryDialog=null
@@ -1203,7 +1232,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun choosePrint(frame:RollFrame) {
         if(!rollAvailable() || frame.discarded || rollStore.get(frame.rollId)?.ready!=true)return
-        val panel=RollPanel(this,"Print frame %02d".format(frame.number),onBack={rollAction {browseRoll(frame.rollId)}})
+        val panel=RollPanel(this,"Print frame %02d".format(frame.number),onBack={rollAction {browseRoll(frame.rollId,frame.number-1)}})
         fun option(name:String,recipe:FilmRecipe) {
             panel.action(name) {rollAction {tunePrint(frame,name,recipe)}}
         }
@@ -1272,15 +1301,28 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         suspendForDevelopment(alreadyPaused=true)
     }
 
-    private fun browseRoll(id:String) {
+    private fun browseRoll(id:String,initialIndex:Int=0) {
         if(!rollAvailable() || rollStore.get(id)?.ready!=true)return
         val frames=rollStore.frames(id)
-        val dialog=RollViewer.create(this,frames,lab,{frame ->
+        val dialog=RollViewer.create(this,frames,lab,initialIndex,{frame ->
             rollAction {choosePrint(frame)}
-        }) {libraryDialog=null}
+        }) {
+            libraryDialog=null
+            filmstripOpen=false
+            if(resumed) {
+                controller.setFramesEnabled(framesWanted())
+                if(shot.film.software!=0 && filmPreview.visibility==View.VISIBLE)
+                    main.postDelayed(expireFilmPreview,3500L)
+            }
+        }
         libraryDialog=dialog
         dialog.show()
         dialog.window?.setLayout(-1,-1)
+        // A full-screen strip hides the finder. Keep the last graded frame
+        // underneath it, but stop Camera1 analysis and software rendering.
+        filmstripOpen=true
+        main.removeCallbacks(expireFilmPreview)
+        controller.setFramesEnabled(false)
     }
 
     private fun rewindFilm(frames:Int) {
@@ -1760,77 +1802,14 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
 
     private fun canShoot() = target != null && caps != null && cameraError == null && !batteryLow && writer.development==null
 
-    // --- Rotation, camera style: the panel stays, its labels and menus turn in place; the
-    // viewfinder's bars move to the user's top and bottom ---
-
-    private fun rotateUi(target: Int) {
-        val from = uiRotation
-        var delta = (target - from) % 360f
-        if (delta > 180f) delta -= 360f
-        if (delta < -180f) delta += 360f
-        val to = from + delta
-        if (to == from) return
-        uiRotation = to
-        for (v in rotatingViews) v.animate().rotation(to).setDuration(ROTATE_MS).start()
-        rotationAnim?.cancel()
-        rotationAnim = ValueAnimator.ofFloat(from, to).apply {
-            duration = ROTATE_MS
-            addUpdateListener {
-                val a = it.animatedValue as Float
-                mode.contentRotation = a
-                overlay.contentRotation = a
-                rowShutter.contentRotation = a
-                rowAperture.contentRotation = a
-                rowIso.contentRotation = a
-                filmButton.contentRotation = a
-                advanceButton.contentRotation = a
-                exposureWheel.contentRotation = a
-                meter.contentRotation = a
-            }
-            start()
-        }
-        fitQuickMenu()
-        // The bars cannot turn in place (the status bar is as wide as the viewfinder): they
-        // fade out, move to the new frame and fade back in
-        hud.animate().cancel()
-        hud.animate().alpha(0f).setDuration(HUD_FADE_MS).withEndAction {
-            layoutHud()
-            placePanel()
-            hud.animate().alpha(1f).setDuration(HUD_FADE_MS).start()
-        }.start()
-    }
-
-    /**
-     * Held vertically the panel belongs at the user's bottom. Turned anticlockwise that is the
-     * screen's right, where it always sits; turned clockwise it is the screen's left, so the
-     * panel and the viewfinder swap sides.
-     */
-    private fun placePanel() {
-        val panel = findViewById<View>(R.id.panel)
-        val root = panel.parent as ViewGroup
-        val index = if (quarterOf(uiRotation) == 1) 0 else 1
-        if (root.indexOfChild(panel) == index) return
-        root.removeView(panel)
-        root.addView(panel, index)
-    }
-
-    /** Held vertically, the bars' frame takes the viewfinder's swapped size and turns with the user. */
+    /** Fixed landscape back panel. Only actual display size and finder style affect geometry. */
     private fun layoutHud() {
-        val vf = hud.parent as View
-        if(vf.width<=0 || vf.height<=0) return
-        val quarter=quarterOf(uiRotation)
-        val vertical=quarter%2!=0
-        val lp=hud.layoutParams
-        val w=if(vertical) vf.height else ViewGroup.LayoutParams.MATCH_PARENT
-        val h=if(vertical) vf.width else ViewGroup.LayoutParams.MATCH_PARENT
-        if(lp.width!=w || lp.height!=h) {
-            lp.width=w; lp.height=h; hud.layoutParams=lp
-        }
-        hud.rotation=uiRotation%360f
+        val vf=hud.parent as View
+        if(vf.width<=0 || vf.height<=0)return
         val optical=status.optical
         fun dp(v:Int)=(v*resources.displayMetrics.density).roundToInt()
         val band=if(optical) dp(28) else 0
-        val bounds=FinderGeometry.imageRect(vf.width,vf.height,band,quarter)
+        val bounds=FinderGeometry.imageRect(vf.width,vf.height,band,0)
         val image=findViewById<View>(R.id.finder_image)
         val ip=image.layoutParams as android.widget.FrameLayout.LayoutParams
         val gravity=android.view.Gravity.TOP or android.view.Gravity.LEFT
@@ -1872,14 +1851,12 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         status.invalidate()
     }
 
-    /** Turned sideways, the Fn menu has the viewfinder's height to fit in, not its width. */
     private fun fitQuickMenu() {
-        val vertical = Math.round(uiRotation / 90f) % 2 != 0
         // The scrim can be GONE and unmeasured when it is first opened; use its laid-out parent.
         val finder = quickScrim.parent as View
         val lp = quickMenu.layoutParams as android.widget.FrameLayout.LayoutParams
-        val w = ((if (vertical) finder.height * .91f else finder.width * .74f).toInt()).takeIf { it > 0 } ?: lp.width
-        val gravity = if(vertical) android.view.Gravity.CENTER else android.view.Gravity.RIGHT or android.view.Gravity.CENTER_VERTICAL
+        val w = (finder.width * .74f).toInt().takeIf { it > 0 } ?: lp.width
+        val gravity = android.view.Gravity.RIGHT or android.view.Gravity.CENTER_VERTICAL
         if (lp.width != w || lp.gravity != gravity) {
             lp.width = w
             lp.gravity = gravity
@@ -1929,6 +1906,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         }
         if(s.shutter!=shot.shutter || s.aperture!=shot.aperture || s.iso!=shot.iso || s.ev!=shot.ev || s.pasm!=shot.pasm)
             status.markExposureChange()
+        val meteringChanged=s.pasm!=shot.pasm
         shot = s
         overlay.centerMeteringGuide=prefs.finderMeterCircle && s.metering=="center"
         if (persist && recipeDialog == null) {
@@ -1936,7 +1914,7 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
             prefs.saveShot(saved)
         }
         controller.setSettings(s)
-        if (filmChanged) controller.setFramesEnabled(framesWanted())
+        if (filmChanged || meteringChanged) controller.setFramesEnabled(framesWanted())
         overlay.aspect = s.aspect
         status.ois = (caps?.hasOis ?: true) && s.ois
         status.invalidate()
@@ -2312,7 +2290,9 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
     }
 
     /** Preview frames feed the histogram, and the M meter until the HAL reports live metering. */
-    private fun framesWanted() = writer.development==null && (shot.film.software != 0 || prefs.showHistogram || !hasLiveExposure())
+    private fun framesWanted() = !filmstripOpen && writer.development==null &&
+        (shot.film.software != 0 || histogram.visibility==View.VISIBLE ||
+            (shot.pasm==Pasm.MANUAL && !hasLiveExposure()))
 
     /**
      * The HAL publishes the live-* readouts only once the preview runs, so the caps (read at
@@ -2496,6 +2476,8 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         val on = shot.raw && (caps == null || caps?.rawLayout != null)
         status.format = getString(if (on) R.string.format_jpeg_raw else R.string.format_jpeg)
         status.film = ""
+        val box=if(shot.film==FilmSimulation.CUSTOM)shot.recipeId?.let {FilmStockCatalog.find(it)} else null
+        filmButton.setBoxColor(box?.let {FilmLibraryDialog.boxColor(it)})
         filmButton.text = if(shot.film==FilmSimulation.CUSTOM) shot.recipeName ?: filmLabel(shot.film) else filmLabel(shot.film)
         status.shotsLeft = target?.freeBytes()?.let { (it / shotBytes()).toInt() } ?: -1
         status.invalidate()
@@ -2745,8 +2727,6 @@ class ViewfinderActivity : Activity(), CameraController.Listener, SurfaceHolder.
         private const val LOW_BATTERY_PCT = 5
         private const val BATTERY_OK_PCT = 10
         private const val UNDER_RANGE_EV = -10f
-        private const val ROTATE_MS = 250L
-        private const val HUD_FADE_MS = 120L
         /** The M9MO's compensation step, shown until the camera reports its own. */
         private const val DEFAULT_EV_STEP = 1f / 3f
         /** DNG headers and the 256-px preview, on top of the 16-bit CFA. */

@@ -66,6 +66,17 @@ class RollSchema(unittest.TestCase):
             self.assertEqual((n,0,0,0,n,1023),row[10:])
             self.db.execute("UPDATE rolls SET active_key=NULL,finished_at=2 WHERE id=?",(rid,))
 
+    def test_first_print_cannot_be_replaced_or_attached_to_pending(self):
+        self.roll("r")
+        self.frame("r",1,"first",1)
+        self.frame("r",2,"pending")
+        where=re.search(r'fun markDeveloped.*?"(id=\? AND committed=1[^"]*)"',SRC.read_text(),re.S)[1]
+        sql="UPDATE frames SET output=?,output_bytes=110 WHERE "+where
+        self.assertEqual(0,self.db.execute(sql,("pending","pending")).rowcount)
+        self.assertEqual(1,self.db.execute(sql,("original","first")).rowcount)
+        self.assertEqual(0,self.db.execute(sql,("duplicate","first")).rowcount)
+        self.assertEqual(("original",),self.db.execute("SELECT output FROM frames WHERE id='first'").fetchone())
+
     def test_pending_is_not_counted_and_foreign_key(self):
         self.roll("r1")
         self.frame("r1",1,"pending")

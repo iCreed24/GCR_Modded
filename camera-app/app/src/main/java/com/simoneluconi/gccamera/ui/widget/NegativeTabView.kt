@@ -26,6 +26,10 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
     private val metal=fillPaint(R.color.slr_metal_dark)
     private val metalLight=fillPaint(R.color.slr_metal_light)
     private val stock=fillPaint(R.color.slr_film)
+    fun setBoxColor(color:Int?) {
+        val tint=color ?: context.getColor(R.color.slr_film)
+        if(stock.color!=tint) {stock.color=tint;invalidate()}
+    }
     private val frame=fillPaint(R.color.slr_recess)
     private val control=fillPaint(R.color.slr_control)
     private val edge=strokePaint(R.color.slr_border,1f)
@@ -169,7 +173,12 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
             c.drawRoundRect(x+cw*.36f,cy-h*.40f,x+cw*.64f,cy-h*.29f,dp(1f),dp(1f),metalLight)
             c.drawRoundRect(x,cy-h*.31f,x+cw,cy+h*.35f,dp(4f),dp(4f),metal)
             c.drawRect(x+dp(2f),cy-h*.22f,x+cw-dp(2f),cy+h*.23f,stock)
-            c.drawRect(x+dp(2f),cy-h*.08f,x+cw-dp(2f),cy+h*.01f,amber)
+            c.drawRect(x+dp(2f),cy-h*.10f,x+cw-dp(2f),cy-h*.055f,frame)
+            c.drawRect(x+dp(2f),cy-h*.02f,x+cw-dp(2f),cy+h*.04f,frame)
+            for(i in 0..3) {
+                val bar=x+dp(3f)+i*cw*.16f
+                c.drawRect(bar,cy+h*.11f,bar+dp(1f),cy+h*.21f,frame)
+            }
             c.drawRoundRect(x,cy+h*.26f,x+cw,cy+h*.35f,dp(2f),dp(2f),metalLight)
             c.restore()
             if(moving) {
@@ -206,7 +215,7 @@ class NegativeTabView(context: Context, attrs: AttributeSet?) : View(context, at
         if(rollLabel.isNotEmpty() && !vertical) {
             // Paper memo holder behind the loaded stock name.
             c.drawRect(iconRoom+dp(2f),h/2,w-dp(3f),h*.84f,control)
-            c.drawRect(iconRoom+dp(2f),h/2,iconRoom+dp(4f),h*.84f,amber)
+            c.drawRect(iconRoom+dp(2f),h/2,iconRoom+dp(4f),h*.84f,stock)
         }
         val shown=TextUtils.ellipsize(text,name,room,TextUtils.TruncateAt.END).toString()
         c.drawText(shown,cx,centreBaseline(name,h/2+dy),name)

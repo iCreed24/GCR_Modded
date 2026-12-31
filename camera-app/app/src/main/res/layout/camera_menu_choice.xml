@@ -9,6 +9,7 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp"
     android:gravity="center_vertical"
+    android:background="@drawable/camera_nav_button"
     android:textColor="@color/slr_ink"
     android:textSize="14sp"
     android:fontFamily="sans-serif-medium" />

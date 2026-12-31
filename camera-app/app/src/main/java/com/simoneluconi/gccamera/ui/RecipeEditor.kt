@@ -11,12 +11,10 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
 import com.simoneluconi.gccamera.R
 import com.simoneluconi.gccamera.camera.FilmRecipe
@@ -81,17 +79,20 @@ internal object RecipeEditor {
         }
         setup.addView(name)
         text(setup,R.string.recipe_base)
-        val base = Spinner(themed).apply {
-            adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,baseLabels).apply {setDropDownViewResource(R.layout.camera_menu_choice)}
-            setSelection(initial.base)
+        // A single anchored register for both long lists. Keep the finder visible.
+        fun selector()=TextView(themed).apply {
+            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            gravity=Gravity.CENTER_VERTICAL
+            setTextColor(themed.getColor(R.color.slr_amber))
+            textSize=14f;minHeight=px(46);isFocusable=true
+            setBackgroundResource(R.drawable.camera_input_frame)
         }
+        val base=selector()
         setup.addView(base)
-        val selectedKelvinIndex = kelvins.indexOf(initial.kelvin).coerceAtLeast(0)
-        val wb = Spinner(themed).apply {
-            adapter = ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,
-                kelvins.map { if (it == 0) activity.getString(R.string.recipe_wb_follow) else activity.getString(R.string.wb_fixed_kelvin, it) }).apply {setDropDownViewResource(R.layout.camera_menu_choice)}
-            setSelection(selectedKelvinIndex)
-        }
+        val selectedKelvinIndex=kelvins.indexOf(initial.kelvin).coerceAtLeast(0)
+        val wb=selector()
+        val wbLabels=kelvins.map {if(it==0)activity.getString(R.string.recipe_wb_follow)
+            else activity.getString(R.string.wb_fixed_kelvin,it)}
         if (kelvins.size > 1) {
             text(setup,R.string.recipe_wb)
             setup.addView(wb)
@@ -108,6 +109,8 @@ internal object RecipeEditor {
         var selectedBase = initial.base
         var selectedKelvin = kelvins[selectedKelvinIndex]
         fun publish() {
+            base.text="›  ${baseLabels[selectedBase]}"
+            wb.text="›  ${wbLabels[kelvins.indexOf(selectedKelvin)]}"
             val recipe = FilmRecipe(selectedBase,
                 sliders[0].progress-4, sliders[1].progress-4, sliders[2].progress-4,
                 sliders[3].progress-4, sliders[4].progress-4, sliders[5].progress-4,
@@ -129,13 +132,18 @@ internal object RecipeEditor {
         for (i in labels.indices) {
             // Keep index order intact for the existing native recipe mapping.
             val page=when(i) {0,4,5->pages[1];1,2,3->pages[2];else->pages[3]}
-            captions += text(page,labels[i])
+            captions += text(page,labels[i]).apply {
+                typeface=Typeface.MONOSPACE
+                setTextColor(themed.getColor(R.color.slr_amber))
+            }
             val slider = SeekBar(themed).apply {
                 max = when { i < 6 -> 8; i == 7 -> 1; else -> 4 }
                 thumb=themed.getDrawable(R.drawable.camera_scale_thumb)
                 tickMark=themed.getDrawable(R.drawable.camera_scale_tick)
                 thumbTintList=null
                 tickMarkTintList=null
+                progressTintList=android.content.res.ColorStateList.valueOf(themed.getColor(R.color.slr_amber))
+                progressBackgroundTintList=android.content.res.ColorStateList.valueOf(themed.getColor(R.color.slr_border))
                 progress = values[i+1] + if (i >= 6) 0 else 4
                 contentDescription = activity.getString(labels[i])
             }
@@ -149,18 +157,32 @@ internal object RecipeEditor {
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
             })
         }
-        base.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) { selectedBase = position.coerceIn(0,baseLabels.lastIndex); publish() }
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
-        }
-        wb.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
-                selectedKelvin = kelvins.getOrElse(position) { 0 }
-                publish()
+        fun choices(anchor:TextView,items:List<String>,selected:()->Int,choose:(Int)->Unit) {
+            anchor.setOnClickListener {
+                val popup=android.widget.ListPopupWindow(themed)
+                popup.anchorView=anchor
+                popup.width=anchor.width
+                popup.isModal=true
+                popup.setBackgroundDrawable(themed.getDrawable(R.drawable.camera_input_frame))
+                popup.setAdapter(ArrayAdapter(themed,R.layout.camera_menu_choice,android.R.id.text1,
+                    items.mapIndexed { i,title->if(i==selected())"●  $title" else "     $title" }))
+                popup.setOnItemClickListener {_,_,index,_->
+                    popup.dismiss()
+                    choose(index)
+                    publish()
+                }
+                val close=object:View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v:View) {}
+                    override fun onViewDetachedFromWindow(v:View) {popup.dismiss()}
+                }
+                anchor.addOnAttachStateChangeListener(close)
+                popup.setOnDismissListener {anchor.removeOnAttachStateChangeListener(close)}
+                popup.show()
+                popup.setSelection(selected())
             }
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
         }
-        // Initialize captions without relying on spinner layout.
+        choices(base,baseLabels,{selectedBase}) {selectedBase=it}
+        choices(wb,wbLabels,{kelvins.indexOf(selectedKelvin)}) {selectedKelvin=kelvins[it]}
         publish()
         selectPage(1) // Adjustments first; name, stock and WB remain on Setup.
         val dialog = CameraMenu(themed)
@@ -179,8 +201,6 @@ internal object RecipeEditor {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 selectedBase = 0
                 selectedKelvin = 0
-                base.setSelection(0)
-                wb.setSelection(0)
                 sliders.forEachIndexed { i, slider -> slider.progress = if (i>=6) 0 else 4 }
                 publish()
             }

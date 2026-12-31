@@ -209,8 +209,11 @@ internal object FilmLibraryDialog {
                     orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL
                     setPadding(dp(8),dp(4),dp(8),dp(4))
                 }
+                val stripe=stock.catalog?.let {boxColor(it)} ?: stockColor(stock.film,stock.recipe?.recipe?.base)
                 val filmMark=txt(
-                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) com.simoneluconi.gccamera.camera.FilmLutCatalog.badge(stock.catalog.recipe.base) else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals),10f,stockColor(stock.film,stock.catalog?.recipe?.base ?: stock.recipe?.recipe?.base),true)
+                    if(stock.recipe?.favorite==true) "★" else if(stock.catalog!=null) com.simoneluconi.gccamera.camera.FilmLutCatalog.badge(stock.catalog.recipe.base) else if(stock.isSaved) string(R.string.library_recipes_short) else if(stock.film==FilmSimulation.STANDARD) string(R.string.quick_neutral_short) else string(R.string.stock_originals),10f,stripe,true).apply {
+                        typeface=Typeface.MONOSPACE;letterSpacing=.065f
+                    }
                 filmMark.tag=filmMark.text.toString()
                 frame.addView(filmMark,LinearLayout.LayoutParams(-1,-2))
                 frame.addView(txt(stock.name,15f,ink,true).apply {
@@ -223,7 +226,9 @@ internal object FilmLibraryDialog {
                 card.addView(frame,LinearLayout.LayoutParams(0,-1,1f).apply {
                     topMargin=dp(3); bottomMargin=dp(3)
                 })
-                card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(15),-1))
+                card.addView(View(activity).apply {setBackgroundColor(stripe)},
+                    LinearLayout.LayoutParams(dp(3),-1).apply {topMargin=dp(4);bottomMargin=dp(4)})
+                card.addView(SprocketRail(activity),LinearLayout.LayoutParams(dp(12),-1))
                 card.setOnClickListener {
                     selected=stock
                     when {
@@ -384,6 +389,16 @@ internal object FilmLibraryDialog {
             }
         }
     }
+
+    fun boxColor(stock:FilmStock):Int = when {
+        com.simoneluconi.gccamera.camera.FilmLutCatalog.isMono(stock.recipe.base) -> 0xffdeddd6
+        stock.kind==StockKind.CINEMA -> 0xff90b6d1
+        stock.kind==StockKind.SLIDE -> 0xffef9173
+        stock.kind==StockKind.CROSS -> 0xffc5a2dd
+        stock.name.contains("Fuji",ignoreCase=true) -> 0xff8cc89e
+        stock.name.contains("Portra",ignoreCase=true) -> 0xffefbca2
+        else -> 0xffeabc65
+    }.toInt()
 
     private fun stockColor(film: FilmSimulation, base: Int?): Int = when(film) {
             FilmSimulation.STANDARD -> 0xff739492

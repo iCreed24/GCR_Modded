@@ -19,7 +19,7 @@ data class FilmRoll(
     val count: Int, val pending: Boolean, val developed: Int, val dateImprint: Boolean, val capacity: Int = 36, val printOptions: Int = 0,
 ) {
     val canExpose get() = finishedAt==null && count<capacity && !needsAdvance && !pending
-    val ready get() = finishedAt!=null && count>0 && count==developed
+    val ready get() = finishedAt!=null && !pending && count in 1..capacity && count==developed
 }
 data class RollCapture(val rollId: String, val rollName: String, val captureId: String)
 data class RollFrame(val id: String, val rollId: String, val number: Int, val path: String,
@@ -135,9 +135,12 @@ class RollStore private constructor(context: Context) :
     fun advance(id:String):Boolean = writableDatabase.update("rolls",ContentValues().apply {
         put("needs_advance",0)
     },"id=? AND active_key=1 AND needs_advance=1",arrayOf(id))==1
-    fun frames(id:String):List<RollFrame> = readableDatabase.rawQuery("""SELECT id,roll_id,frame_no,path,
+    fun frames(id:String):List<RollFrame> = readFrames("roll_id=?",arrayOf(id))
+    fun frame(rollId:String,frameId:String):RollFrame =
+        readFrames("roll_id=? AND id=?",arrayOf(rollId,frameId)).single()
+    private fun readFrames(where:String,args:Array<String>):List<RollFrame> = readableDatabase.rawQuery("""SELECT id,roll_id,frame_no,path,
         volume,folder,taken_at,style,recipe,quality,bytes,committed,output,output_bytes,discarded,imprint_date
-        FROM frames WHERE roll_id=? ORDER BY frame_no""",arrayOf(id)).use { c ->
+        FROM frames WHERE $where ORDER BY frame_no""",args).use { c ->
         buildList { while(c.moveToNext()) add(RollFrame(c.getString(0),c.getString(1),c.getInt(2),
             c.getString(3),c.getString(4),c.getString(5),c.getLong(6),c.getInt(7),c.getString(8),
             c.getInt(9),c.getLong(10),c.getInt(11)==1,c.getString(12),c.getLong(13),c.getInt(14)==1,c.getString(15))) }
@@ -170,6 +173,7 @@ class RollStore private constructor(context: Context) :
             if(db.update("frames",ContentValues().apply {put("committed",1)},
                     "id=? AND committed=0",arrayOf(frame.id))==1) {
                 val roll=checkNotNull(active())
+                check(!roll.pending)
                 check(roll.id==frame.rollId && frame.number==roll.count && roll.count<=roll.capacity)
                 if(frame.number==roll.capacity) {
                     db.update("rolls",ContentValues().apply {
@@ -184,7 +188,7 @@ class RollStore private constructor(context: Context) :
     fun abortPending(id:String) { writableDatabase.delete("frames","id=? AND committed=0",arrayOf(id)) }
     fun markDeveloped(id:String,uri:String,bytes:Long) {
         check(bytes>0 && writableDatabase.update("frames",ContentValues().apply {put("output",uri);put("output_bytes",bytes)},
-            "id=? AND committed=1",arrayOf(id))==1)
+            "id=? AND committed=1 AND output IS NULL AND output_bytes=0",arrayOf(id))==1)
     }
     fun markDiscarded(id:String) {
         check(writableDatabase.update("frames",ContentValues().apply {put("discarded",1)},

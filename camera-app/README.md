@@ -3,7 +3,7 @@
 This branch targets the **EK-GC200** running GalaxyCameraRevived LineageOS 21. The Films app installs alongside the original camera. Its Android package is `com.simoneluconi.gccamera.films`.
 
 - [Build, update and use Film Lab](GC-CAMERA-FILMS-USER-GUIDE.md)
-- [Current source trial · v1.18 + v1.19](FILM-SIMULATIONS-V1.19-ALPHA1.md) · [Dependencies and attribution](GC-CAMERA-FILMS-RELEASE-INVENTORY.md)
+- [Current source trial · v1.20 + v1.21](FILM-SIMULATIONS-V1.21-ALPHA1.md) · [Dependencies and attribution](GC-CAMERA-FILMS-RELEASE-INVENTORY.md)
 - [Color sample protocol](GC2-COLOR-CALIBRATION-SAMPLES.md) · [Experimental print rendering](GC2-PRINT-TONE-PROTOTYPE.md)
 
 ## Build Films on Windows
@@ -14,7 +14,7 @@ In PowerShell, from this `camera-app` directory on branch `gc2/film-simulations`
 .\gradlew.bat :app:assembleFilmTrial
 ```
 
-The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`. For an in-place update, follow the [daily-use guide](GC-CAMERA-FILMS-USER-GUIDE.md). Earlier `FILM-SIMULATIONS*.md` notes describe their respective releases. The combined Darkroom trial upgrades the roll database. Back up finished rolls before updating.
+The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`. For an in-place update, follow the [daily-use guide](GC-CAMERA-FILMS-USER-GUIDE.md). Earlier `FILM-SIMULATIONS*.md` notes describe their respective releases. Upgrading from code 42 or earlier includes the Darkroom roll database migration. Back up finished rolls before updating.
 
 ## Upstream GC Camera for EK-GC100
 

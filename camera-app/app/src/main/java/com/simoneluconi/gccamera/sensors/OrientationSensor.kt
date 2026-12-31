@@ -10,14 +10,13 @@ import kotlin.math.abs
 import kotlin.math.atan2
 
 /**
- * Roll from the accelerometer, for the level, the EXIF orientation and the UI rotation.
+ * Roll from the accelerometer, for the electronic level and photo orientation only.
  * The sensors HAL already reports in the landscape frame the display uses: x right, y up,
  * and an axis pointing up reads +g.
  */
 class OrientationSensor(
     context: Context,
     private val onRoll: (Float) -> Unit,
-    private val onUiRotation: (Int) -> Unit,
 ) : SensorEventListener {
 
     private val sm = context.getSystemService(SensorManager::class.java)
@@ -36,9 +35,6 @@ class OrientationSensor(
     var exifOrientation = ExifInterface.ORIENTATION_NORMAL
         private set
 
-    /** How far UI elements turn (View.rotation degrees) to read upright: 0, 90, -90 or 180. */
-    val uiRotation get() = uiRotationFor(exifOrientation)
-
     fun start() {
         accel?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
@@ -53,7 +49,6 @@ class OrientationSensor(
         val o = bucket(roll, exifOrientation)
         if (o != exifOrientation) {
             exifOrientation = o
-            onUiRotation(uiRotationFor(o))
         }
         onRoll(roll)
     }
@@ -83,7 +78,6 @@ class OrientationSensor(
         else -> 180f
     }
 
-    private fun uiRotationFor(o: Int) = rollOf(o).toInt()
 
     companion object {
         private const val SMOOTHING = 0.25f

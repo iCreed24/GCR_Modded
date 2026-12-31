@@ -4,6 +4,8 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
+[Refined camera back](FILM-SIMULATIONS-V1.21-ALPHA1.md) combines v1.20 reliability work and v1.21 interface updates. Look for code 44. Controls stay on the right when the camera turns. Photos still use the shutter orientation. Tap any frame on a developed contact sheet to open it in the filmstrip. No additional schema migration is needed from code 43.
+
 [Darkroom](FILM-SIMULATIONS-V1.19-ALPHA1.md) combines v1.18 roll handling and v1.19 printing. Look for code 43. This upgrade migrates the roll database to schema 3. Keep off-camera backups and avoid downgrading.
 
 [GC Select](FILM-SIMULATIONS-V1.17-ALPHA2.md) combines new color response and texture in four optional stocks. Check for `0.1.0-films-v1.17-alpha2`, code `42`. Search **GC Select** and open **Info** to compare. Use this version or newer for Select roll backups.
@@ -36,14 +38,14 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Goal | PowerShell |
 |---|---|
 | Run unit tests and build before installing | `.\tools\gc2-build.ps1 -Verify -Install` |
-| Check an already running RC5, Daylight, Select or Darkroom session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
+| Check an already running RC5, Daylight, Select, Darkroom or Refined session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
 | Build only | `.\tools\gc2-build.ps1` |
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
 With `-Verify`, the helper runs `:app:test` for shared local tests and checks for passing `FinderWorkTest` and `FilmSaveQueueTest` XML reports, including cached results. The APK still comes from `:app:assembleFilmTrial`. Run `.\gradlew.bat :app:tasks --all` to see which tasks your Android plugin provides.
 
-The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 43 and the v1.19-alpha1 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 44 and the v1.21-alpha1 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting
 

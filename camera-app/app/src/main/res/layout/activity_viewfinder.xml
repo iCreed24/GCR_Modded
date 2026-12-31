@@ -48,9 +48,7 @@
                 android:layout_height="match_parent" />
         </FrameLayout>
 
-        <!-- The viewfinder's bars, laid out in the user's frame: held vertically, this frame
-             takes the viewfinder's swapped size and turns, so the status bar stays at the top
-             and the zoom at the bottom as the user sees them (ViewfinderActivity.layoutHud) -->
+        <!-- Fixed landscape viewfinder bars. Photo EXIF follows the shutter orientation. -->
         <FrameLayout
             android:id="@+id/hud"
             android:layout_width="match_parent"

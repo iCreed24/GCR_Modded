@@ -51,6 +51,23 @@ class InstrumentLayoutTest(unittest.TestCase):
         self.assertIn("RollPanel(activity", (ui / "FilmLibraryDialog.kt").read_text())
         self.assertIn("RollPanel(activity", (ui / "RollArchiveDialog.kt").read_text())
 
+    def test_fixed_camera_back_and_independent_photo_orientation(self):
+        source=(ROOT / "java/com/simoneluconi/gccamera/ui/ViewfinderActivity.kt").read_text()
+        sensor=(ROOT / "java/com/simoneluconi/gccamera/sensors/OrientationSensor.kt").read_text()
+        for obsolete in ("placePanel(", "rotateUi(", "uiRotation", "hud.rotation", "ui_rotation"):
+            self.assertNotIn(obsolete,source)
+        self.assertNotIn("onUiRotation",sensor)
+        self.assertIn("bucket(roll, exifOrientation)",sensor)
+        self.assertIn("shutterOrientation = orientation.exifOrientation",source)
+        self.assertIn("captureOrientation = orientation.exifOrientation",source)
+        self.assertIn("FinderGeometry.imageRect(vf.width,vf.height,band,0)",source)
+        manifest=ET.parse(ROOT / "AndroidManifest.xml")
+        for activity in manifest.findall(".//activity"):
+            if activity.get(NS+"name","").endswith(("ViewfinderActivity","SettingsActivity")):
+                self.assertEqual("landscape",activity.get(NS+"screenOrientation"))
+        root=ET.parse(ROOT / "res/layout/activity_viewfinder.xml").getroot()
+        self.assertEqual(["@+id/viewfinder","@+id/panel"],[e.get(NS+"id") for e in root][:2])
+
     def test_nominal_gc2_height_budget(self):
         def dp(el, attr):
             return float(el.get(NS + attr, "0dp").removesuffix("dp"))

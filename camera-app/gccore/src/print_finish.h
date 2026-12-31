@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 namespace gccore::detail {
-// Extra prints only. Four 2-bit levels (leak, drift, dust, scratch),
+// Roll development and alternate prints. Four 2-bit levels (leak, drift, dust, scratch),
 // border and frame number bits, then six frame bits and a 15-bit seed.
 struct PrintFinish {
     unsigned bits;
@@ -24,15 +24,51 @@ struct PrintFinish {
         DateImprint mark(label,orientation,width,height);
         mark.scale=std::max(1,border/10);
         const int displayH=orientation>=5?width:height;
+        // Border/number-only rolls need no per-pixel transform in the interior.
+        // In projected coordinates the glyph occupies 12 by 7 cells.
+        const int left=border, top=displayH-border+mark.scale;
+        int first=0,last=0;
+        if(bits&512) {
+            int u,v;
+            mark.display(0,y,u,v);
+            const bool vertical=orientation>=5;
+            const int constant=vertical?u:v;
+            const int low=vertical?left:top;
+            if(constant>=low && constant<low+(vertical?12:7)*mark.scale) {
+                const int start=vertical?top:left;
+                const int end=start+(vertical?7:12)*mark.scale;
+                const bool reverse=orientation==2 || orientation==3 || orientation==7 || orientation==8;
+                first=std::clamp(reverse?width-end:start,0,width);
+                last=std::clamp(reverse?width-start:end,0,width);
+            }
+        }
+        const bool stripe=scratch && seed%4==0;
+        if(!leak && gain==256 && !dust && !stripe) {
+            if(bits&256) {
+                if(y<border || y>=height-border) std::memset(data,15,width*channels);
+                else {
+                    std::memset(data,15,border*channels);
+                    std::memset(data+(width-border)*channels,15,border*channels);
+                }
+            }
+            for(int x=first;x<last;++x) {
+                int u,v;mark.display(x,y,u,v);
+                if(!mark.ink(u-left,v-top))continue;
+                auto* pixel=data+x*channels;
+                if(channels==1)pixel[0]=215;
+                else {pixel[0]=240;pixel[1]=183;pixel[2]=91;}
+            }
+            return;
+        }
         for(int x=0;x<width;++x) {
             int edge=(seed&1)?x:width-1-x;
-            int flare=leak*std::max(0,span-edge)*128/span;
+            int flare=(leak && edge<span)?leak*(span-edge)*128/span:0;
             flare=flare*flare/1280;
-            const bool scratchHere=scratch && seed%4==0 && std::abs(x-line)<=shortEdge/3000;
+            const bool scratchHere=stripe && std::abs(x-line)<=shortEdge/3000;
             const bool speck=dust && mix(seed+unsigned(x/2)+unsigned(y/2)*65536u)%100000u<unsigned(dust);
             const bool rim=(bits&256) && std::min(std::min(x,width-1-x),std::min(y,height-1-y))<border;
             bool ink=false;
-            if(bits&512) {
+            if(x>=first && x<last) {
                 int u,v;mark.display(x,y,u,v);
                 u-=border; v-=displayH-border+mark.scale;
                 ink=u<12*mark.scale && mark.ink(u,v);

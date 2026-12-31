@@ -235,8 +235,7 @@ class ViewfinderOverlayView(context: Context, attrs: AttributeSet?) : View(conte
         val cy = h / 2
         val p = if (abs(dev) < 0.8f) levelOk else levelLine
         c.save()
-        // A canvas line turned by roll stays parallel to the real horizon
-        c.rotate(base, cx, cy)
+        // Keep the reference on the same screen axis. Only the tilt error moves.
         // Fixed reference ticks at the ends
         c.drawLine(cx - half - gap - dp(10f), cy, cx - half - gap - dp(4f), cy, line)
         c.drawLine(cx + half + gap + dp(4f), cy, cx + half + gap + dp(10f), cy, line)

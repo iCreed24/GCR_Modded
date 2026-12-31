@@ -76,7 +76,7 @@ class FilmLab(private val context:Context) {
             store.prepared(c.captureId,part.length())
             check(!file.exists() && part.renameTo(file))
             syncDirectory(dir)
-            val frame=store.frames(c.rollId).first {it.id==c.captureId}
+            val frame=store.frame(c.rollId,c.captureId)
             check(validNegative(frame,file))
             store.commit(frame)
             Log.i("GcRoll","negative frame=${frame.number} bytes=${frame.bytes}")
@@ -88,10 +88,18 @@ class FilmLab(private val context:Context) {
         }
     }
     data class RecoveryResult(val recovered:Int,val released:Int,val quarantined:Int)
+    private fun checkedPending(roll:FilmRoll):List<RollFrame> {
+        val frames=store.frames(roll.id)
+        check(frames.size<=roll.capacity && frames.size==roll.count+(if(roll.pending)1 else 0) &&
+            frames.withIndex().all {(i,f)->f.number==i+1 && f.committed==(i<roll.count)}) {
+            "Unexpected frame order. Pending files preserved."
+        }
+        return frames.drop(roll.count)
+    }
     fun recoverActive():RecoveryResult {
         val roll=store.active() ?: return RecoveryResult(0,0,0)
         var recovered=0;var released=0;var quarantined=0
-        for(frame in store.frames(roll.id).filterNot {it.committed}) {
+        for(frame in checkedPending(roll)) {
             val file=negative(frame)
             val part=File(file.parentFile,"${frame.id}.part")
             val names=accessibleDirectory(frame,file)
@@ -105,6 +113,8 @@ class FilmLab(private val context:Context) {
             }
             when(RollSafetyPolicy.recovery(true,status(file.name in names,finalSize),status(part.name in names,partSize))) {
                 RollSafetyPolicy.Recovery.COMMIT_FINAL -> {
+                    syncDirectory(checkNotNull(file.parentFile))
+                    check(validNegative(frame.copy(bytes=finalSize),file))
                     if(frame.bytes==0L)store.prepared(frame.id,finalSize)
                     store.commit(frame.copy(bytes=finalSize));recovered++
                 }
@@ -143,7 +153,7 @@ class FilmLab(private val context:Context) {
     fun resolveBlockedCapture():RecoveryResult {
         val roll=store.active() ?: return RecoveryResult(0,0,0)
         var moved=0
-        for(f in store.frames(roll.id).filterNot{it.committed}) {
+        for(f in checkedPending(roll)) {
             val file=negative(f)
             if(file.name in accessibleDirectory(f,file) && candidateBytes(f,file)==0L) {
                 check(file.name in accessibleDirectory(f,file))
@@ -154,20 +164,19 @@ class FilmLab(private val context:Context) {
         return result.copy(quarantined=result.quarantined+moved)
     }
     private fun verified(uri:Uri,frame:RollFrame):Long {
-        val size=resolver.openFileDescriptor(uri,"r")?.use { p ->
-            val n=p.statSize
-            if(n !in 4..MAX) return 0
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(android.os.ParcelFileDescriptor.dup(p.fileDescriptor)).use { stream ->
-                stream.channel.position(n-2)
-                if(stream.read()!=0xff || stream.read()!=0xd9) return 0
-            }
-            n
-        } ?: return 0
-        val match=try {resolver.openInputStream(uri)?.buffered()?.use {
-            JpegMeta.matchesRoll(it,frame.id,true,frame.imprintDate,frame.rollId)
-        }} catch(_:IllegalArgumentException) {false} catch(_:java.io.EOFException) {false}
-        if(match!=true)return 0
-        return size
+        // Inspect the end marker and roll metadata through the same open file.
+        val fd=resolver.openFileDescriptor(uri,"r") ?: return 0L
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { stream ->
+            val size=stream.channel.size()
+            if(size !in 4..MAX)return 0L
+            stream.channel.position(size-2)
+            if(stream.read()!=0xff || stream.read()!=0xd9)return 0L
+            stream.channel.position(0)
+            val match=try {
+                JpegMeta.matchesRoll(stream.buffered(),frame.id,true,frame.imprintDate,frame.rollId)
+            } catch(_:IllegalArgumentException) {false} catch(_:java.io.EOFException) {false}
+            if(match)size else 0L
+        }
     }
     private fun developmentPowerStop(paused:Boolean):RollDevelopmentPolicy.Stop {
         // Sticky status works even with the Activity paused and legacy fuel gauges.
@@ -190,6 +199,8 @@ class FilmLab(private val context:Context) {
         val roll=store.get(id) ?: error("Unknown roll")
         check(roll.finishedAt!=null && !roll.pending && roll.count>0)
         val frames=store.frames(id)
+        check(frames.size==roll.count && frames.size<=roll.capacity &&
+            frames.withIndex().all {(index,f)->f.committed && f.number==index+1})
         for(f in frames) {
             val stop=developmentPowerStop(paused())
             if(stop!=RollDevelopmentPolicy.Stop.NONE) {
@@ -266,7 +277,7 @@ class FilmLab(private val context:Context) {
     fun reprint(id:String,frameId:String,recipe:FilmRecipe,options:Int,paused:()->Boolean) {
         require(options in 0..1023)
         check(developmentPowerStop(paused())==RollDevelopmentPolicy.Stop.NONE)
-        val f=store.frames(id).single {it.id==frameId}
+        val f=store.frame(id,frameId)
         val file=viewNegative(f)
         requireSpace(f.volume,maxOf(f.bytes,8L*1024*1024))
         val original=file.readBytes()
@@ -306,6 +317,7 @@ class FilmLab(private val context:Context) {
         val roll=store.get(id) ?: error("Unknown roll")
         check(roll.ready)
         val frames=store.frames(id)
+        check(frames.size==roll.count && frames.all {it.committed && it.outputBytes>0})
         for(f in frames) check(f.output!=null && verified(Uri.parse(f.output),f)==f.outputBytes)
         for(f in frames.filterNot {it.discarded}) {
             val file=negative(f)
@@ -313,6 +325,7 @@ class FilmLab(private val context:Context) {
             if(file.name in names) {
                 check(validNegative(f,file))
                 check(file.delete())
+                syncDirectory(checkNotNull(file.parentFile))
             }
             check(file.name !in accessibleDirectory(f,file))
             store.markDiscarded(f.id)

@@ -53,13 +53,19 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
         if(onBack!=null) header.addView(key("‹",false,false) {dialog.dismiss();onBack()}.apply {
             contentDescription="Back"
         },LinearLayout.LayoutParams(dp(40),dp(42)).apply {marginEnd=dp(6)})
-        header.addView(label(title,16f,ink,true).apply {isAccessibilityHeading=true},
+        header.addView(label(title,15f,ink,true).apply {
+            isAccessibilityHeading=true;letterSpacing=.025f
+            maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
+        },
             LinearLayout.LayoutParams(0,-2,1f))
         header.addView(key("×",false,false) {dialog.dismiss()}.apply {
             contentDescription="Close"
         },LinearLayout.LayoutParams(dp(40),dp(42)))
         root.addView(header,LinearLayout.LayoutParams(-1,-2))
-        root.addView(View(activity).apply {setBackgroundColor(amber)},LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(4)})
+        val rule=LinearLayout(activity)
+        rule.addView(View(activity).apply {setBackgroundColor(amber)},LinearLayout.LayoutParams(dp(36),-1))
+        rule.addView(View(activity).apply {setBackgroundColor(border)},LinearLayout.LayoutParams(0,-1,1f))
+        root.addView(rule,LinearLayout.LayoutParams(-1,dp(2)).apply {topMargin=dp(4)})
         val scroll=ScrollView(activity).apply {isFillViewport=false;addView(body)}
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         root.addView(footer,LinearLayout.LayoutParams(-1,-2))
@@ -98,7 +104,7 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
     }
     fun section(value:String) {
         body.addView(label(value.uppercase(java.util.Locale.ROOT),10f,amber,true).apply {
-            letterSpacing=.10f;isAccessibilityHeading=true
+            typeface=Typeface.MONOSPACE;letterSpacing=.075f;isAccessibilityHeading=true
         },LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(8);bottomMargin=dp(4)})
     }
     fun note(value:String,warning:Boolean=false,mono:Boolean=false) {
@@ -118,7 +124,14 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
             isFocusable=true;isEnabled=enabled;alpha=if(enabled)1f else .55f
             contentDescription=if(detail==null)value else "$value, $detail"
         }
-        row.addView(label(value,14f,if(danger)dangerColor else if(primary)amber else ink,true))
+        val line=LinearLayout(activity).apply {gravity=Gravity.CENTER_VERTICAL}
+        line.addView(label(value,14f,if(danger)dangerColor else if(primary)amber else ink,true),
+            LinearLayout.LayoutParams(0,-2,1f))
+        line.addView(label("›",19f,if(primary)amber else muted).apply {
+            gravity=Gravity.END or Gravity.CENTER_VERTICAL
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        },LinearLayout.LayoutParams(dp(15),-2))
+        row.addView(line,LinearLayout.LayoutParams(-1,-2))
         if(detail!=null)row.addView(label(detail,11f,muted).apply {setPadding(0,dp(3),0,0)})
         if(enabled)row.setOnClickListener {if(close)dialog.dismiss();click()}
         add(row)
@@ -162,12 +175,14 @@ internal class RollPanel(private val activity:Activity, title:String, onBack:(()
             for(i in options.indices) {
                 val button=row.getChildAt(i) as Button
                 button.isSelected=i==selected
-                button.setTextColor(if(i==selected)amber else muted)
-                button.background=face(i==selected,false)
+                button.setTextColor(if(i==selected)recess else ink)
+                button.background=if(i==selected)shape(amber,amber) else face(false,false)
             }
         }
         options.forEachIndexed { i,title ->
-            row.addView(key(title,false,false) {selected=i;refresh()},
+            row.addView(key(title,false,false) {selected=i;refresh()}.apply {
+                typeface=Typeface.MONOSPACE;setPadding(dp(1),0,dp(1),0)
+            },
                 LinearLayout.LayoutParams(0,dp(44),1f).apply {marginEnd=dp(2)})
         }
         add(row)

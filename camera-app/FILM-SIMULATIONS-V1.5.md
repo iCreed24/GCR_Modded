@@ -80,5 +80,5 @@ adb shell dumpsys package com.simoneluconi.gccamera.films | Select-String "versi
 
 Optional host unit tests on a working Android build installation:
 ```powershell
-.\gradlew.bat :app:testFilmTrialUnitTest
+.\gradlew.bat :app:test
 ```

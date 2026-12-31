@@ -23,9 +23,31 @@ try {
         throw 'Android SDK location missing. Configure local.properties/sdk.dir in Android Studio, or ANDROID_HOME.'
     }
     $tasks = @(':app:assembleFilmTrial')
-    if ($Verify) { $tasks = @(':app:testFilmTrialUnitTest') + $tasks }
+    if ($Verify) { $tasks = @(':app:test') + $tasks }
     & '.\gradlew.bat' @tasks
     if ($LASTEXITCODE -ne 0) { throw "Gradle failed ($LASTEXITCODE); nothing installed." }
+    if ($Verify) {
+        # Android plugins can expose different per-variant test names. The tests
+        # live in app/src/test. Require actual JUnit results, even on cache hits.
+        $results = Join-Path $project 'app\build\test-results'
+        foreach ($suite in @('FinderWorkTest', 'FilmSaveQueueTest')) {
+            $reports = @(Get-ChildItem -LiteralPath $results -Recurse -File -Filter "TEST-*.$suite.xml" -ErrorAction SilentlyContinue)
+            $passed = $false
+            foreach ($report in $reports) {
+                [xml]$xml = Get-Content -LiteralPath $report.FullName -Raw -Encoding UTF8
+                $summary = $xml.testsuite
+                if ($summary -and [int]$summary.tests -gt [int]$summary.skipped -and
+                    [int]$summary.failures -eq 0 -and [int]$summary.errors -eq 0) {
+                    $passed = $true
+                    Write-Host "Verified $suite via $($report.Directory.Name)"
+                    break
+                }
+            }
+            if (-not $passed) {
+                throw "No passing $suite report under $results. Nothing installed. Inspect .\gradlew.bat :app:tasks --all"
+            }
+        }
+    }
     $apk = Join-Path $project 'app\build\outputs\apk\filmTrial\app-filmTrial.apk'
     if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Build returned no filmTrial APK: $apk" }
     Write-Host "APK: $apk"

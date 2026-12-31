@@ -24,5 +24,5 @@ A paused ISP or moving lens can still leave a stale or soft image.
    A quick tap without a new frame may have no entry. A render log cannot
    confirm what the panel displayed.
 
-Run `.\gradlew.bat :app:testFilmTrialUnitTest --tests "*FilmPreviewQualityTest"`
+Run `.\gradlew.bat :app:test`
 from camera-app with the Android SDK configured.

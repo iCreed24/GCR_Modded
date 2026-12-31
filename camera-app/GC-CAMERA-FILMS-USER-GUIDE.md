@@ -35,6 +35,8 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
+With `-Verify`, the helper runs `:app:test` for shared local tests and checks for passing `FinderWorkTest` and `FilmSaveQueueTest` XML reports, including cached results. The APK still comes from `:app:assembleFilmTrial`. Run `.\gradlew.bat :app:tasks --all` to see which tasks your Android plugin provides.
+
 The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 40 and the RC5 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting

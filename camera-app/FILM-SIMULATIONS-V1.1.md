@@ -47,7 +47,7 @@ v1's local.properties into the new camera-app directory, or generate it:
 ```powershell
 $sdk = "$env:LOCALAPPDATA\Android\Sdk".Replace('\','/')
 Set-Content -Path local.properties -Value "sdk.dir=$sdk" -Encoding ASCII
-.\gradlew.bat :app:testFilmTrialUnitTest :app:assembleFilmTrial
+.\gradlew.bat :app:test :app:assembleFilmTrial
 adb devices
 adb push .\app\build\outputs\apk\filmTrial\app-filmTrial.apk /data/local/tmp/gccamera-films.apk
 adb shell pm install -r /data/local/tmp/gccamera-films.apk

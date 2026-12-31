@@ -42,4 +42,4 @@ temperature, Android compilation and camera output still need validation.
 Host checks cover table reproduction, recipe input bounds in native code,
 preview interpolation, host JPEG output and the original table digest.
 Android tests cover recipe serialization, category counts, pins and references
-when run via `./gradlew :app:testFilmTrialUnitTest` in a configured checkout.
+when run via `./gradlew :app:test` in a configured checkout.

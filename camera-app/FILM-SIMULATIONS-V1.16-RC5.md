@@ -47,7 +47,7 @@ establish a temperature or demonstrate power savings.
 From camera-app in PowerShell with SDK and JDK configured, run
 
 ```powershell
-.\gradlew.bat :app:testFilmTrialUnitTest --tests "*FinderWorkTest" --tests "*FilmSaveQueueTest" --tests "*FilmPreviewQualityTest"
+.\gradlew.bat :app:test
 ```
 
 For optional diagnostics, use the SDK platform-tools adb executable and
@@ -60,8 +60,8 @@ No target-device performance or battery improvement has been measured yet.
 ## Guided session
 
 From `camera-app` in PowerShell, run `.\tools\gc2-build.ps1 -Verify -Install`
-if RC5 is not installed. The optional `-Verify` switch adds the filmTrial
-unit tests to the build. A failed Gradle invocation stops before installation.
+if RC5 is not installed. The optional `-Verify` switch runs the app module’s local unit tests and checks
+for passing finder and save queue reports before installation. A failed Gradle invocation stops before installation.
 Use `-Verify` alone to test and build without installing.
 
 Open GC Camera Films and select a software film stock. For a loaded roll,

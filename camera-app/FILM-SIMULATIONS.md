@@ -50,7 +50,7 @@ upstream build configuration.
 From PowerShell in camera-app:
 
 ```powershell
-.\gradlew.bat :app:testFilmTrialUnitTest :app:assembleFilmTrial
+.\gradlew.bat :app:test :app:assembleFilmTrial
 Get-ChildItem app\build\outputs\apk\filmTrial\*.apk
 ```
 

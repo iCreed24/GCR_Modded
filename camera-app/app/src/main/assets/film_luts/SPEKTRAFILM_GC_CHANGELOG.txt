@@ -10,3 +10,8 @@ from Gold 200, Portra 400 and C200 GC Print. Per-stock piecewise tone offsets,
 hue-dependent channel changes and bounded common shifts are computed on
 the existing 13-cube knots by tools/daylight_luts.py. No source table edits.
 These table adaptations remain CC BY-SA 4.0.
+
+v1.17 alpha2, 2026-12-30. GC Camera Films adapted Gold 200, Portra 400 and
+C200 GC Daylight plus Vision3 500T GC Print using tone-dependent chroma,
+highlight compression and hue weighting in tools/select_luts.py. The four
+new derived tables remain CC BY-SA 4.0. All earlier tables are retained.

@@ -13,6 +13,7 @@ import math
 from itertools import groupby
 from film_models import bake
 from daylight_luts import bake_daylight
+import select_luts
 import adapt_spectral_luts as spectral
 from pathlib import Path
 
@@ -57,6 +58,13 @@ def print_table(raw):
 
 def pack_one(root, row, spectral_tables=None, packed=None):
     _, key, _, kind, path, digest = row
+    if path.startswith("select:"):
+        source = path.removeprefix("select:")
+        parent = select_luts.PROFILES[source][0]
+        result = select_luts.bake_select(source, packed[parent])
+        if hashlib.sha256(result).hexdigest() != digest:
+            raise ValueError("unexpected Select checksum: " + key)
+        return result
     if path.startswith("daylight:"):
         source = path.removeprefix("daylight:")
         result = bake_daylight(source, packed[source+"print"])
@@ -153,6 +161,7 @@ object FilmLutCatalog {{
     private val monoBases = setOf({", ".join(map(str,mono))})
     private val originalModels = setOf({", ".join(map(str,models))})
     private val spectralModels = setOf({", ".join(map(str,spectral_bases))})
+    fun isSelect(base: Int) = base in 101..104
     private val daylightModels = setOf({", ".join(map(str,daylight_bases))})
     fun isDaylight(base: Int) = base in daylightModels
     private val printModels = setOf({", ".join(map(str,print_bases))})
@@ -163,6 +172,7 @@ object FilmLutCatalog {{
     fun isModel(base: Int) = base in originalModels
     fun isSpectral(base: Int) = base in spectralModels
     fun badge(base: Int) = when {{
+        isSelect(base) -> "SELECT"
         isDaylight(base) -> "GC DAY"
         isPrint(base) -> "GC PRINT"
         isSpectral(base) -> "SPECTRAL"
@@ -171,6 +181,7 @@ object FilmLutCatalog {{
         else -> "RECIPE"
     }}
     fun attribution(base: Int) = when {{
+        isSelect(base) -> "Select · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isDaylight(base) -> "Daylight · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isPrint(base) -> "GC Print trial · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"
@@ -188,6 +199,7 @@ object FilmLutCatalog {{
 // Stable recipe base IDs: append only, never reorder.
 namespace gccore::detail {{
 constexpr int LUT_FIRST=5, LUT_LAST={rows[-1][0]}, LUT_COUNT=LUT_LAST-LUT_FIRST+1;
+constexpr bool selectBase(int base) {{ return base>=101 && base<=104; }}
 constexpr bool monoBase(int base) {{
     switch(base) {{
         case 1: case 2: {" ".join(f"case {i}:" for i in mono)} return true;
@@ -237,6 +249,8 @@ def main():
         raise ValueError("RC2 original stock tables changed")
     if hashlib.sha256(data[:93*BYTES]).hexdigest() != "b492ee7f669f4b29468099156f272e1da90b418b2f2fdf2c010d9f6d5b0d4900":
         raise ValueError("RC5 stock tables changed")
+    if hashlib.sha256(data[:96*BYTES]).hexdigest() != "7daa9f968e465dfa373cfa6517aa6566ffbd025deb4f98812897f958b242d6f4":
+        raise ValueError("alpha1 stock tables changed")
     outputs=metadata(rows,data)
     offset=0
     for name,count in asset_chunks(rows):

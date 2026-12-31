@@ -49,3 +49,7 @@ these print tables. See SPEKTRAFILM_GC_CHANGELOG.txt for modifications.
 GC Daylight bases 98–100 derive from GC Print bases 88, 84 and 90 respectively.
 The above attribution to Andrea Volpato, M-Film and GC Camera Films and
 CC BY-SA 4.0 terms also apply to these three tables. See SPEKTRAFILM_GC_CHANGELOG.txt.
+
+GC Select bases 101–104 derive respectively from GC Daylight 98–100 and
+GC Print 96. Andrea Volpato, M-Film and GC Camera Films attribution and
+CC BY-SA 4.0 terms above apply. See SPEKTRAFILM_GC_CHANGELOG.txt.

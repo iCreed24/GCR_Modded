@@ -99,7 +99,11 @@ object FilmLutCatalog {
         "verita200dprint",
         "gold200daylight",
         "portra400daylight",
-        "c200daylight"
+        "c200daylight",
+        "gold200select",
+        "portra400select",
+        "c200select",
+        "vision500tselect"
     )
     val labels = listOf(
         "Portra 160 LUT",
@@ -197,7 +201,11 @@ object FilmLutCatalog {
         "Kodak Verita 200D GC Print",
         "Kodak Gold 200 GC Daylight",
         "Kodak Portra 400 GC Daylight",
-        "Fujifilm C200 GC Daylight"
+        "Fujifilm C200 GC Daylight",
+        "Kodak Gold 200 GC Select",
+        "Kodak Portra 400 GC Select",
+        "Fujifilm C200 GC Select",
+        "Kodak Vision3 500T GC Select"
     )
     val assetNames = listOf(
         "stocks.b64",
@@ -217,16 +225,18 @@ object FilmLutCatalog {
         "stocks-84-89.b64",
         "stocks-90-95.b64",
         "stocks-96-97.b64",
-        "stocks-98-100.b64"
+        "stocks-98-100.b64",
+        "stocks-101-104.b64"
     )
     const val FIRST = 5
-    const val LAST = 100
+    const val LAST = 104
     const val COUNT = LAST-FIRST+1
     const val BYTES = COUNT * 13 * 13 * 13 * 3
-    const val SHA256 = "7daa9f968e465dfa373cfa6517aa6566ffbd025deb4f98812897f958b242d6f4"
+    const val SHA256 = "b91eb65451c536830cd998a710ad5e7f5e81bf78e75c2e2905863f89eb1ce493"
     private val monoBases = setOf(9, 10, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 66, 67)
     private val originalModels = setOf(64, 65, 66, 67, 68, 69)
     private val spectralModels = setOf(70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83)
+    fun isSelect(base: Int) = base in 101..104
     private val daylightModels = setOf(98, 99, 100)
     fun isDaylight(base: Int) = base in daylightModels
     private val printModels = setOf(84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97)
@@ -237,6 +247,7 @@ object FilmLutCatalog {
     fun isModel(base: Int) = base in originalModels
     fun isSpectral(base: Int) = base in spectralModels
     fun badge(base: Int) = when {
+        isSelect(base) -> "SELECT"
         isDaylight(base) -> "GC DAY"
         isPrint(base) -> "GC PRINT"
         isSpectral(base) -> "SPECTRAL"
@@ -245,6 +256,7 @@ object FilmLutCatalog {
         else -> "RECIPE"
     }
     fun attribution(base: Int) = when {
+        isSelect(base) -> "Select · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isDaylight(base) -> "Daylight · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isPrint(base) -> "GC Print trial · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"

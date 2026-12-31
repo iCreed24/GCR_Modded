@@ -1,10 +1,12 @@
 # GC Camera Films — EK-GC200 daily-use guide
 
-GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived camera app. It runs alongside the original app on the supported LineageOS 21 GC2 firmware; it is an app, not a replacement ROM. The original physical shutter, half-press autofocus, optical zoom and PASM controls remain. The 79 original stocks, 14 GC Print variants and three GC Daylight variants are artistic simulations, not measured emulsion or sensor calibration.
+GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived camera app. It runs alongside the original app on the supported LineageOS 21 GC2 firmware; it is an app, not a replacement ROM. The original physical shutter, half-press autofocus, optical zoom and PASM controls remain. The 79 original stocks, 14 GC Print variants, three GC Daylight variants and four GC Select variants are artistic simulations, not measured emulsion or sensor calibration.
 
 ## Identify your build
 
-[GC Daylight](FILM-SIMULATIONS-V1.17-ALPHA1.md) adds three optional grades. Check for `0.1.0-films-v1.17-alpha1`, code `41`. Search **GC Daylight** on the stock shelf. Prior versions lack these three grades.
+[GC Select](FILM-SIMULATIONS-V1.17-ALPHA2.md) combines new color response and texture in four optional stocks. Check for `0.1.0-films-v1.17-alpha2`, code `42`. Search **GC Select** and open **Info** to compare. Use this version or newer for Select roll backups.
+
+[GC Daylight](FILM-SIMULATIONS-V1.17-ALPHA1.md) adds three optional grades. Search **GC Daylight** on the stock shelf. Prior versions lack these three grades.
 
 [RC5](FILM-SIMULATIONS-V1.16-RC5.md) adds optional fine focus, economy preview and quick second shot. The cartridge shows the next exposure and remaining frames.
 
@@ -32,14 +34,14 @@ Expect `gc2/film-simulations`. If the branch differs or you have edits, review t
 | Goal | PowerShell |
 |---|---|
 | Run unit tests and build before installing | `.\tools\gc2-build.ps1 -Verify -Install` |
-| Check an already running RC5 or Daylight session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
+| Check an already running RC5, Daylight or Select session | [Field check](FILM-SIMULATIONS-V1.16-RC5.md#guided-session) · `.\tools\gc2-field-check.ps1` |
 | Build only | `.\tools\gc2-build.ps1` |
 | Build and update the connected GC2 | `.\tools\gc2-build.ps1 -Install` |
 | Target one authorized camera among several | `.\tools\gc2-build.ps1 -Install -Serial 'YOUR_SERIAL'` |
 
 With `-Verify`, the helper runs `:app:test` for shared local tests and checks for passing `FinderWorkTest` and `FilmSaveQueueTest` XML reports, including cached results. The APK still comes from `:app:assembleFilmTrial`. Run `.\gradlew.bat :app:tasks --all` to see which tasks your Android plugin provides.
 
-The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 41 and the v1.17-alpha1 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
+The [helper](tools/gc2-build.ps1) builds `:app:assembleFilmTrial`, prints the APK path and SHA-256, and installs only with `-Install`. It checks model, device and API level before using ADB push and `pm install -r`. It prints the installed version after success. Look for code 42 and the v1.17-alpha2 suffix. The package is `com.simoneluconi.gccamera.films`. The APK is `app/build/outputs/apk/filmTrial/app-filmTrial.apk`.
 
 ### Troubleshooting
 

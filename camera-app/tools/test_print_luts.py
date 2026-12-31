@@ -32,7 +32,7 @@ class PrintLutTests(unittest.TestCase):
         cls.gold = cls.catalog["gold200"][1]
 
     def test_catalog_identity_and_count(self):
-        self.assertEqual(len(self.catalog), 96)
+        self.assertEqual(len(self.catalog), 100)
         self.assertEqual(hashlib.sha256(self.gold.tobytes()).hexdigest(),
                          "d1fce1cb9e2310eab7064b13f06cc900832b084b609f65b58be4d49250bb47c9")
 

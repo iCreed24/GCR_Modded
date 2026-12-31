@@ -121,18 +121,27 @@ object FilmStockCatalog {
         else stock
     }
 
+    // Texture controls travel with saved recipes and deferred rolls.
+    private fun variant(source: FilmRecipe, base: Int): FilmRecipe = when (base) {
+        101 -> FilmRecipe(base, grain=2, organic=1, halation=1, bloom=1)
+        102 -> FilmRecipe(base, grain=1, organic=1, bloom=1, softness=1)
+        103 -> FilmRecipe(base, grain=1, organic=1, halation=1)
+        104 -> FilmRecipe(base, grain=2, organic=1, halation=2, bloom=1)
+        else -> source.copy(base = base)
+    }
+
     // Distinct IDs keep archived recipes and Quick Load references on their original grade.
     // Hide experimental entries on LUT initialization failure rather than mislabel a fallback.
     val all: List<FilmStock> = originals.flatMap { stock ->
         buildList<FilmStock> {
             add(stock)
             if (FilmLutCatalog.ready) {
-                for (suffix in listOf("print", "daylight")) {
+                for (suffix in listOf("print", "daylight", "select")) {
                     val key = stock.key + suffix
                     val base = FilmLutCatalog.baseFor(key) ?: continue
                     val label = if (suffix == "print") stock.name + " GC Print"
                         else FilmLutCatalog.label(base) ?: continue
-                    add(stock.copy(key = key, name = label, recipe = stock.recipe.copy(base = base)))
+                    add(stock.copy(key = key, name = label, recipe = variant(stock.recipe, base)))
                 }
             }
         }
@@ -141,6 +150,8 @@ object FilmStockCatalog {
     private val byId = all.associateBy { it.id }
     fun proofReference(stock: FilmStock, pinnedId: String?): FilmStock? =
         find(pinnedId) ?: when {
+            FilmLutCatalog.isSelect(stock.recipe.base) -> find(stock.id.removeSuffix("select") +
+                if (stock.recipe.base == 104) "print" else "daylight")
             FilmLutCatalog.isDaylight(stock.recipe.base) -> find(stock.id.removeSuffix("daylight") + "print")
             FilmLutCatalog.isPrint(stock.recipe.base) -> find(stock.id.removeSuffix("print"))
             else -> null

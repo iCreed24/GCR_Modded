@@ -192,6 +192,47 @@ static void checkPreviewParity(int lastBase) {
     }
 }
 
+static FilmRecipe selectRecipe(int base) {
+    FilmRecipe r{};
+    r.base=base; r.organic=1;
+    r.grain=base==101 || base==104 ? 2 : 1;
+    r.halation=base==104 ? 2 : base==102 ? 0 : 1;
+    r.bloom=base==103 ? 0 : 1;
+    r.softness=base==102 ? 1 : 0;
+    return r;
+}
+
+static void checkSelectEffects() {
+    constexpr int w=960,h=720;
+    std::vector<uint8_t> nv(w*h*3/2,128);
+    for(int base=101;base<=104;++base) {
+        for(int step:{1,2,3}) {
+            auto recipe=selectRecipe(base);
+            std::vector<uint32_t> out(w*h/(step*step)),again(out.size());
+            auto render=[&](std::vector<uint32_t>& dst) {
+                assert(filmPreview(nv.data(),nv.size(),w,h,5,dst.data(),dst.size(),&recipe,step));
+            };
+            std::fill(nv.begin(),nv.end(),128);
+            render(out); render(again); assert(out==again);
+            recipe.grain=0; render(again);
+            int sum=0,peak=0;
+            for(size_t i=0;i<out.size();++i) {
+                const int delta=int(out[i]&255)-int(again[i]&255);
+                sum+=delta; peak=std::max(peak,std::abs(delta));
+                for(int shift:{8,16}) assert(int((out[i]>>shift)&255)-int((again[i]>>shift)&255)==delta);
+            }
+            assert(peak>0 && peak<=16 && std::abs(sum)*5<int(out.size()));
+            for(int y=0;y<h;y++) for(int x=w/2;x<w;x++) nv[y*w+x]=235;
+            render(out);
+            recipe.halation=recipe.bloom=recipe.softness=0;
+            render(again);
+            const int edge=(h/step/2)*(w/step)+w/step/2-1;
+            assert(((out[edge]>>16)&255)>((again[edge]>>16)&255));
+            assert(out.front()==again.front() && out.back()==again.back());
+        }
+    }
+}
+
 static void checkAnalogEffects() {
     constexpr int W=192,H=144,OW=W/2,OH=H/2;
     std::vector<uint8_t> nv(W*H*3/2,128);
@@ -237,7 +278,7 @@ static void checkAnalogEffects() {
 }
 int main(int argc,char** argv) {
     checkLutInterpolation();
-    if(argc>1) checkStockLuts(argv[1]);
+    if(argc>1) { checkStockLuts(argv[1]); checkSelectEffects(); }
     checkPreviewParity(argc>1 ? detail::LUT_LAST : 4);
     checkRecipeParity();
     checkAnalogEffects();
@@ -412,9 +453,14 @@ int main(int argc,char** argv) {
     if(argc>1) {
         using namespace gccore::detail;
         // Full resolution for prior six plus a new negative, slide and mono.
-        for(int base:{5,6,7,8,9,10,11,32,63,64,65,66,67,68,69,70,74,78,83,84,88,92,97,98,99,100}) {
-            recipe={}; recipe.base=base;
+        for(int base:{5,6,7,8,9,10,11,32,63,64,65,66,67,68,69,70,74,78,83,84,88,92,97,98,99,100,101,102,103,104}) {
+            recipe=selectBase(base) ? selectRecipe(base) : FilmRecipe{}; recipe.base=base;
             assert(filmJpeg(input,size,5,95,&out,&len,&recipe,&timing,&thumb));
+            if(selectBase(base)) {
+                assert(filmJpeg(input,size,5,95,&serial,&serialLen,&recipe,&serialTiming,nullptr,false));
+                assert(len==serialLen && !std::memcmp(out,serial,len));
+                free(serial); serial=nullptr;
+            }
             d={}; d.err=jpeg_std_error(&de); jpeg_create_decompress(&d);
             jpeg_mem_src(&d,out,len); jpeg_read_header(&d,TRUE);
             assert(d.num_components==(monoBase(base)?1:3) && d.image_width==4608 && d.image_height==3456);

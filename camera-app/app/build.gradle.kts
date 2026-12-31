@@ -3,8 +3,6 @@ plugins {
 }
 
 android {
-    // Share only the QR encoder and certificate helper, without Gallery services or permissions.
-    sourceSets.getByName("main").kotlin.srcDir("../transfer/src/wire/java")
     namespace = "com.simoneluconi.gccamera"
     compileSdk = 37
 
@@ -52,6 +50,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":wire"))
     // Only the settings screen uses AndroidX; the viewfinder runs on the plain framework (RAM)
     implementation(libs.appcompat)
     implementation(libs.preference)

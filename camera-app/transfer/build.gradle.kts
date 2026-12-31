@@ -6,7 +6,6 @@ plugins {
 // Wi-Fi. A library: the host app gives it the photos through PhotoSource (README.md).
 // Framework only, no AndroidX.
 android {
-    sourceSets.getByName("main").kotlin.srcDir("src/wire/java")
     namespace = "com.simoneluconi.gctransfer"
     compileSdk = 37
 
@@ -21,6 +20,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":wire"))
     // The colour tokens, the panel and the text button the transfer screen is drawn with
     implementation(project(":common"))
     testImplementation(libs.junit)

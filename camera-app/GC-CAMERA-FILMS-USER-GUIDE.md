@@ -4,6 +4,8 @@ GC Camera Films is an independent film-oriented fork of the GalaxyCameraRevived 
 
 ## Identify your build
 
+**v1.22-alpha2 · code 47** reserves space for the QR code and draws it directly. Tap **QR / URL** to show the full private link for manual entry in Safari. Keep this address and the QR code private. The GcSend log shows startup and draw status without the session link.
+
 **v1.22-alpha1 · code 46** adds Send to phone inside developed rolls. Update the Films APK in place. No firmware, Gallery update or database migration is required. The app now requests network access for a temporary Wi-Fi listener.
 
 **v1.21-alpha2 · code 45** changes the viewer and sheet decoder for a reported blank 12-frame roll. It uses Android's image decoder, with independent streams for the fallback. A changed MediaStore ID can be looked up again for preview using exact filename and embedded frame and roll identity. This lookup does not change the saved link used by backup and deletion. Keep all originals. This update has no database migration from codes 43–44.

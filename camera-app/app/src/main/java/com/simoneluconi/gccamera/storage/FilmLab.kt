@@ -397,6 +397,27 @@ class FilmLab(private val context:Context) {
         check(store.get(frame.rollId)?.finishedAt!=null && !frame.discarded)
         return negative(frame).also {check(validNegative(frame,it))}
     }
+    /** Read-only recovery for a MediaStore ID changed by a rescan. Never adopt a
+     * file by name alone or change the database link used for backup/deletion. */
+    internal fun previewUri(frame:RollFrame):Uri {
+        check(store.get(frame.rollId)?.ready==true && frame.committed)
+        val saved=Uri.parse(checkNotNull(frame.output))
+        fun matches(uri:Uri):Boolean {
+            if(uri.scheme!="content" || uri.authority!="media")return false
+            return try {
+                resolver.openInputStream(uri)?.buffered()?.use {
+                    JpegMeta.matchesRoll(it,frame.id,true,frame.imprintDate,frame.rollId)
+                }==true
+            } catch(_:java.io.IOException) {false} catch(_:IllegalArgumentException) {false}
+        }
+        if(matches(saved))return saved
+        val recovered=media.find(media.name(frame)).filter {
+            !it.pending && it.uri!=saved && matches(it.uri)
+        }.singleOrNull() ?: throw java.io.FileNotFoundException("No unique matching developed JPEG")
+        Log.i("GcRoll","preview frame=${frame.number} source=verified-rescan")
+        return recovered.uri
+    }
+
     fun viewDeveloped(frame:RollFrame):Uri {
         check(store.get(frame.rollId)?.ready==true)
         return backupDeveloped(frame)

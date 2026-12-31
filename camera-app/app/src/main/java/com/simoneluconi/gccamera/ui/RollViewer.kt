@@ -3,11 +3,10 @@ package com.simoneluconi.gccamera.ui
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Bitmap
-import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -95,15 +94,34 @@ internal object RollViewer {
             setBackgroundDrawableResource(android.R.color.black)
             setDecorFitsSystemWindows(false)
         }
-        fun bitmap(frame:RollFrame,neg:Boolean,max:Int):Bitmap {
-            val file=if(neg) ParcelFileDescriptor.open(lab.viewNegative(frame),ParcelFileDescriptor.MODE_READ_ONLY)
-                else checkNotNull(activity.contentResolver.openFileDescriptor(Uri.parse(checkNotNull(frame.output)),"r"))
-            return RollImage.decode(file,max)
+        fun bitmap(frame:RollFrame,neg:Boolean,max:Int):Bitmap? {
+            fun read(edge:Int):Bitmap = if(neg)RollImage.original(lab.viewNegative(frame),edge)
+                else RollImage.developed(activity.contentResolver,lab.previewUri(frame),edge)
+            return try {
+                try {read(max)} catch(oom:OutOfMemoryError) {
+                    if(max<=640)throw oom
+                    Log.w("GcRoll","preview frame=${frame.number} memory retry=640")
+                    read(640)
+                }
+            } catch(e:Exception) {
+                Log.w("GcRoll","preview frame=${frame.number} original=$neg limit=$max error=${e.javaClass.simpleName}")
+                null
+            } catch(_:OutOfMemoryError) {
+                Log.w("GcRoll","preview frame=${frame.number} memory limit=$max")
+                null
+            }
         }
+        val retry=text("Cannot load frame · Tap to retry").apply {
+            setTextColor(amber)
+            setBackgroundColor(0xff10110f.toInt())
+            visibility=android.view.View.GONE
+        }
+        root.addView(retry,2,LinearLayout.LayoutParams(-1,dp(44)))
         // A maximum of ten 192px RGB565 thumbnails, never full-size frames.
         // Inversion is an ImageView filter, so original and negative share an entry.
         val thumbs=android.util.LruCache<Int,Bitmap>(10)
         fun render() {
+            retry.visibility=android.view.View.GONE
             val token=generation.incrementAndGet()
             val selected=index
             if(frames[selected].discarded)viewMode=0
@@ -144,17 +162,18 @@ internal object RollViewer {
             if(executor.isShutdown)return
             executor.execute {
                 if(generation.get()!=token)return@execute
-                val photo=runCatching {bitmap(frames[selected],neg,1280)}.getOrNull()
+                val photo=bitmap(frames[selected],neg,1280)
                 if(generation.get()!=token) {photo?.recycle();return@execute}
                 activity.runOnUiThread {
                     if(generation.get()==token && dialog.isShowing) {
                         main.setImageBitmap(photo)
-                        if(photo==null)status.text="Frame unavailable"
+                        if(photo==null)retry.visibility=android.view.View.VISIBLE
+                        else Log.i("GcRoll","preview frame=${frames[selected].number} original=$neg decoded=${photo.width}x${photo.height}")
                     } else photo?.recycle()
                 }
                 for((i,view) in targets) {
                     if(generation.get()!=token)break
-                    val thumb=runCatching {bitmap(frames[i],neg,192)}.getOrNull()
+                    val thumb=bitmap(frames[i],neg,192)
                     activity.runOnUiThread {
                         if(generation.get()==token && dialog.isShowing) {
                             if(thumb!=null)thumbs.put(key(i),thumb)
@@ -164,6 +183,7 @@ internal object RollViewer {
                 }
             }
         }
+        retry.setOnClickListener {render()}
         prev.setOnClickListener {if(index>0){index--;render()}}
         next.setOnClickListener {if(index<frames.lastIndex){index++;render()}}
         mode.setOnClickListener {if(frames.any {!it.discarded}){viewMode=(viewMode+1)%3;render()}}
@@ -188,6 +208,9 @@ internal object RollViewer {
         }
         dialog.setOnShowListener {
             dialog.window?.insetsController?.let {it.hide(WindowInsets.Type.systemBars());it.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}
+            root.post {
+                if(dialog.isShowing)Log.i("GcRoll","preview open frames=${frames.size} main=${main.width}x${main.height} strip=${scroll.width}x${scroll.height}")
+            }
             render()
         }
         dialog.setOnDismissListener {generation.incrementAndGet();executor.shutdownNow();thumbs.evictAll();main.setImageDrawable(null);strip.removeAllViews();onClose()}

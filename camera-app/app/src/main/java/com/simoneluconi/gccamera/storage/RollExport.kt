@@ -64,7 +64,7 @@ class RollExport(private val context: Context) {
                 c.drawRect(x+1f,y-5f,x+cellW-1f,y+158f,p)
                 p.color=0xffce9d55.toInt()
                 for(hole in 0..7)c.drawRect(x+46f+hole*18,y+142f,x+56f+hole*18,y+150f,p)
-                val b=RollImage.decode(checkNotNull(resolver.openFileDescriptor(lab.viewDeveloped(frame),"r")),480)
+                val b=RollImage.developed(resolver,lab.previewUri(frame),480)
                 try {
                     val scale=minOf((cellW-12f)/b.width,132f/b.height)
                     val w=b.width*scale;val h=b.height*scale

@@ -3,7 +3,7 @@
 This branch targets the **EK-GC200** running GalaxyCameraRevived LineageOS 21. The Films app installs alongside the original camera. Its Android package is `com.simoneluconi.gccamera.films`.
 
 - [Build, update and use Film Lab](GC-CAMERA-FILMS-USER-GUIDE.md)
-- [Current source trial · v1.20 + v1.21](FILM-SIMULATIONS-V1.21-ALPHA1.md) · [Dependencies and attribution](GC-CAMERA-FILMS-RELEASE-INVENTORY.md)
+- [Current source trial · v1.21-alpha2](GC-CAMERA-FILMS-USER-GUIDE.md#check-a-blank-strip) · [Dependencies and attribution](GC-CAMERA-FILMS-RELEASE-INVENTORY.md)
 - [Color sample protocol](GC2-COLOR-CALIBRATION-SAMPLES.md) · [Experimental print rendering](GC2-PRINT-TONE-PROTOTYPE.md)
 
 ## Build Films on Windows

@@ -3,23 +3,53 @@ package com.simoneluconi.gccamera.storage
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.os.ParcelFileDescriptor
+import android.content.ContentResolver
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.Log
+import java.io.File
+import java.io.InputStream
 import androidx.exifinterface.media.ExifInterface
 
-/** Consumes one seekable local file. Bounds, EXIF and pixels all refer to the same file. */
+/** Display only. Never reuse a descriptor that an EXIF parser may have advanced. */
 internal object RollImage {
-    fun decode(file:ParcelFileDescriptor,limit:Int):Bitmap = file.use { source ->
-        val fd=source.fileDescriptor
-        val orientation=ExifInterface(fd).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)
+    fun developed(resolver:ContentResolver,uri:Uri,limit:Int):Bitmap =
+        decode(limit,{ImageDecoder.createSource(resolver,uri)}) {checkNotNull(resolver.openInputStream(uri))}
+
+    fun original(file:File,limit:Int):Bitmap =
+        decode(limit,{ImageDecoder.createSource(file)}) {file.inputStream()}
+
+    private fun decode(limit:Int,source:()->ImageDecoder.Source,open:()->InputStream):Bitmap {
+        require(limit in 1..1280)
+        try {
+            // Android's decoder handles embedded orientation. Never rotate this bitmap again.
+            return ImageDecoder.decodeBitmap(source()) {decoder,info,_ ->
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
+                val edge=maxOf(info.size.width,info.size.height)
+                check(edge>0)
+                decoder.setTargetSampleSize(1+(edge-1)/limit)
+            }
+        } catch(e:Exception) {
+            Log.w("GcRoll","preview decoder=platform error=${e.javaClass.simpleName} retry=stream")
+        }
+        // Independently reopen at byte zero for every pass, including non-seekable providers.
+        val orientation=try {
+            open().use {ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)}
+        } catch(e:Exception) {
+            Log.w("GcRoll","preview EXIF error=${e.javaClass.simpleName} using stored pixels")
+            1
+        }
         val opts=BitmapFactory.Options().apply {inJustDecodeBounds=true}
-        BitmapFactory.decodeFileDescriptor(fd,null,opts)
-        check(opts.outWidth>0 && opts.outHeight>0 && limit>0)
+        open().use {BitmapFactory.decodeStream(it,null,opts)}
+        check(opts.outWidth>0 && opts.outHeight>0)
         var sample=1
         while(maxOf(opts.outWidth,opts.outHeight).toLong()>limit.toLong()*sample) sample*=2
-        opts.inJustDecodeBounds=false
-        opts.inSampleSize=sample
-        opts.inPreferredConfig=Bitmap.Config.RGB_565
-        val bmp=checkNotNull(BitmapFactory.decodeFileDescriptor(fd,null,opts))
+        val pixels=BitmapFactory.Options().apply {
+            inSampleSize=sample
+            inPreferredConfig=Bitmap.Config.RGB_565
+        }
+        val bmp=checkNotNull(open().use {BitmapFactory.decodeStream(it,null,pixels)})
         val matrix=Matrix()
         when(orientation) {
             2->matrix.setScale(-1f,1f)

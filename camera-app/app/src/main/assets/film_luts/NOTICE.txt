@@ -45,3 +45,7 @@ Separate from camera code; not actual sensor or emulsion calibration.
 GC Print trial bases 84–97 derive from bases 70–83 above, in the same order.
 Attribution and CC BY-SA 4.0 terms for those spectral tables also apply to
 these print tables. See SPEKTRAFILM_GC_CHANGELOG.txt for modifications.
+
+GC Daylight bases 98–100 derive from GC Print bases 88, 84 and 90 respectively.
+The above attribution to Andrea Volpato, M-Film and GC Camera Films and
+CC BY-SA 4.0 terms also apply to these three tables. See SPEKTRAFILM_GC_CHANGELOG.txt.

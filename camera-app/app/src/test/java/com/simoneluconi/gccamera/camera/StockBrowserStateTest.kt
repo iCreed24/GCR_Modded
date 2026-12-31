@@ -18,7 +18,7 @@ class StockBrowserStateTest {
         assertTrue(matches.any { it.id=="stock:portra400" })
         assertTrue(matches.all { it.kind==StockKind.NEGATIVE && it.name.contains("400") })
         assertTrue(state.browse(StockKind.MONO,StockFilter.ALL,"portra").isEmpty())
-        assertEquals(93,state.browse(null,StockFilter.ALL,"").size)
+        assertEquals(96,state.browse(null,StockFilter.ALL,"").size)
     }
     @Test fun favoritesAndRecentAreDifferentAndBounded() {
         var state=StockBrowserState().toggled("stock:portra400")

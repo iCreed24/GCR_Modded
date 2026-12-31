@@ -92,3 +92,6 @@
 95	vision250dprint	Kodak Vision3 250D GC Print	cine	print:vision250d	e5428f5939de7a1aba347e9db0511f6f1eb3e3f19caf2bd2adde16fceb77cdcd
 96	vision500tprint	Kodak Vision3 500T GC Print	cine	print:vision500t	cd745864acd3a4f7f812a500956d0d866e810cc36fd7bb633797af4959489671
 97	verita200dprint	Kodak Verita 200D GC Print	cine	print:verita200d	3b5a2d26fda4f53b4ebff6b21f2f77639d0af864e55f3732154cc11064d38c23
+98	gold200daylight	Kodak Gold 200 GC Daylight	neg	daylight:gold200	e3918ce9f74dad219d60bd822f46909287e32291c97638de2dd38529aa9506fb
+99	portra400daylight	Kodak Portra 400 GC Daylight	neg	daylight:portra400	553fc389f78921ceb22d1e4af681e25909832d95c89205466e9c33acd6e311f4
+100	c200daylight	Fujifilm C200 GC Daylight	neg	daylight:c200	c3fced956b9a8f8cf8b5e7d13c958abe6759210c6b73d741e79a6c66e7a5ee43

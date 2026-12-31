@@ -32,7 +32,7 @@ class PrintLutTests(unittest.TestCase):
         cls.gold = cls.catalog["gold200"][1]
 
     def test_catalog_identity_and_count(self):
-        self.assertEqual(len(self.catalog), 93)
+        self.assertEqual(len(self.catalog), 96)
         self.assertEqual(hashlib.sha256(self.gold.tobytes()).hexdigest(),
                          "d1fce1cb9e2310eab7064b13f06cc900832b084b609f65b58be4d49250bb47c9")
 
@@ -109,7 +109,7 @@ class PrintLutTests(unittest.TestCase):
         original = b"".join(t.tobytes() for _, t in tables[:79])
         self.assertEqual(hashlib.sha256(original).hexdigest(),
                          "5c03a94949eff484dfa3015a0e2d15e88b9b19ddc6f5214481bbb8ccff5c1397")
-        for i, (row, table) in enumerate(tables[79:]):
+        for i, (row, table) in enumerate(tables[79:93]):
             src, before = tables[65+i]
             self.assertEqual(row[1], src[1] + "print")
             self.assertEqual(row[4], "print:" + src[1])

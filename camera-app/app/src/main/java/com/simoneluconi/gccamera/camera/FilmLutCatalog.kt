@@ -96,7 +96,10 @@ object FilmLutCatalog {
         "vision200tprint",
         "vision250dprint",
         "vision500tprint",
-        "verita200dprint"
+        "verita200dprint",
+        "gold200daylight",
+        "portra400daylight",
+        "c200daylight"
     )
     val labels = listOf(
         "Portra 160 LUT",
@@ -191,7 +194,10 @@ object FilmLutCatalog {
         "Kodak Vision3 200T GC Print",
         "Kodak Vision3 250D GC Print",
         "Kodak Vision3 500T GC Print",
-        "Kodak Verita 200D GC Print"
+        "Kodak Verita 200D GC Print",
+        "Kodak Gold 200 GC Daylight",
+        "Kodak Portra 400 GC Daylight",
+        "Fujifilm C200 GC Daylight"
     )
     val assetNames = listOf(
         "stocks.b64",
@@ -210,16 +216,19 @@ object FilmLutCatalog {
         "stocks-82-83.b64",
         "stocks-84-89.b64",
         "stocks-90-95.b64",
-        "stocks-96-97.b64"
+        "stocks-96-97.b64",
+        "stocks-98-100.b64"
     )
     const val FIRST = 5
-    const val LAST = 97
+    const val LAST = 100
     const val COUNT = LAST-FIRST+1
     const val BYTES = COUNT * 13 * 13 * 13 * 3
-    const val SHA256 = "b492ee7f669f4b29468099156f272e1da90b418b2f2fdf2c010d9f6d5b0d4900"
+    const val SHA256 = "7daa9f968e465dfa373cfa6517aa6566ffbd025deb4f98812897f958b242d6f4"
     private val monoBases = setOf(9, 10, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 66, 67)
     private val originalModels = setOf(64, 65, 66, 67, 68, 69)
     private val spectralModels = setOf(70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83)
+    private val daylightModels = setOf(98, 99, 100)
+    fun isDaylight(base: Int) = base in daylightModels
     private val printModels = setOf(84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97)
     fun isPrint(base: Int) = base in printModels
     @Volatile var ready = true
@@ -228,6 +237,7 @@ object FilmLutCatalog {
     fun isModel(base: Int) = base in originalModels
     fun isSpectral(base: Int) = base in spectralModels
     fun badge(base: Int) = when {
+        isDaylight(base) -> "GC DAY"
         isPrint(base) -> "GC PRINT"
         isSpectral(base) -> "SPECTRAL"
         isModel(base) -> "MODEL"
@@ -235,6 +245,7 @@ object FilmLutCatalog {
         else -> "RECIPE"
     }
     fun attribution(base: Int) = when {
+        isDaylight(base) -> "Daylight · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isPrint(base) -> "GC Print trial · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"
         isModel(base) -> "GC original RGB model · artistic, not calibrated"

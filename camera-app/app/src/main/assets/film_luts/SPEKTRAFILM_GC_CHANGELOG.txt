@@ -4,3 +4,9 @@ RC3 trial, 2026-12-29. GC Camera Films created 14 additional output tables
 (84–97) from the existing spektrafilm adaptations (70–83) by adding a
 bounded luma-dependent RGB offset per knot. See tools/pack_film_luts.py,
 print_table. Source tables retained. Derived tables remain CC BY-SA 4.0.
+
+v1.17 alpha1, 2026-12-30. GC Camera Films derived three new Daylight tables
+from Gold 200, Portra 400 and C200 GC Print. Per-stock piecewise tone offsets,
+hue-dependent channel changes and bounded common shifts are computed on
+the existing 13-cube knots by tools/daylight_luts.py. No source table edits.
+These table adaptations remain CC BY-SA 4.0.

@@ -1,4 +1,4 @@
-# Read-only RC5 check. No app launch, log clearing, photo access or file writes.
+# Read-only RC5 and Daylight check. No app launch, log clearing, photo access or file writes.
 [CmdletBinding(DefaultParameterSetName='Camera')]
 param(
     [Parameter(ParameterSetName='Camera')][string]$Adb,
@@ -86,9 +86,11 @@ function Read-Gc2Process {
     return $value
 }
 $version = @(& $adbExe -s $Serial shell dumpsys package $package)
-if ($LASTEXITCODE -ne 0 -or -not ($version -match '^\s*versionCode=40\b') -or
-    -not ($version -match '^\s*versionName=0\.1\.0-films-v1\.16-rc5\s*$')) {
-    throw 'Expected GC Camera Films RC5 (code 40). Check the installed build.'
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read the installed version.' }
+$rc5 = ($version -match '^\s*versionCode=40\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.16-rc5\s*$')
+$daylight = ($version -match '^\s*versionCode=41\b') -and ($version -match '^\s*versionName=0\.1\.0-films-v1\.17-alpha1\s*$')
+if (-not ($rc5 -or $daylight)) {
+    throw 'Expected GC Camera Films RC5 (code 40) or 1.17 alpha1 (code 41).'
 }
 $appProcess = Read-Gc2Process
 $stamp = ((& $adbExe -s $Serial shell date '+%s') | Out-String).Trim()

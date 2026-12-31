@@ -12,6 +12,7 @@ import json
 import math
 from itertools import groupby
 from film_models import bake
+from daylight_luts import bake_daylight
 import adapt_spectral_luts as spectral
 from pathlib import Path
 
@@ -56,6 +57,12 @@ def print_table(raw):
 
 def pack_one(root, row, spectral_tables=None, packed=None):
     _, key, _, kind, path, digest = row
+    if path.startswith("daylight:"):
+        source = path.removeprefix("daylight:")
+        result = bake_daylight(source, packed[source+"print"])
+        if hashlib.sha256(result).hexdigest() != digest:
+            raise ValueError("unexpected daylight checksum: " + key)
+        return result
     if path.startswith("print:"):
         result = print_table(packed[path.removeprefix("print:")])
         if len(result) != BYTES or hashlib.sha256(result).hexdigest() != digest:
@@ -120,6 +127,7 @@ def metadata(rows, data):
     mono = [int(r[0]) for r in rows if r[3]=="bw"]
     models = [int(r[0]) for r in rows if r[4].startswith("model:")]
     spectral_bases = [int(r[0]) for r in rows if r[4].startswith("spectral:")]
+    daylight_bases = [int(r[0]) for r in rows if r[4].startswith("daylight:")]
     print_bases = [int(r[0]) for r in rows if r[4].startswith("print:")]
     def strings(xs):
         return ",\n        ".join(json.dumps(x,ensure_ascii=False) for x in xs)
@@ -145,6 +153,8 @@ object FilmLutCatalog {{
     private val monoBases = setOf({", ".join(map(str,mono))})
     private val originalModels = setOf({", ".join(map(str,models))})
     private val spectralModels = setOf({", ".join(map(str,spectral_bases))})
+    private val daylightModels = setOf({", ".join(map(str,daylight_bases))})
+    fun isDaylight(base: Int) = base in daylightModels
     private val printModels = setOf({", ".join(map(str,print_bases))})
     fun isPrint(base: Int) = base in printModels
     @Volatile var ready = true
@@ -153,6 +163,7 @@ object FilmLutCatalog {{
     fun isModel(base: Int) = base in originalModels
     fun isSpectral(base: Int) = base in spectralModels
     fun badge(base: Int) = when {{
+        isDaylight(base) -> "GC DAY"
         isPrint(base) -> "GC PRINT"
         isSpectral(base) -> "SPECTRAL"
         isModel(base) -> "MODEL"
@@ -160,6 +171,7 @@ object FilmLutCatalog {{
         else -> "RECIPE"
     }}
     fun attribution(base: Int) = when {{
+        isDaylight(base) -> "Daylight · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isPrint(base) -> "GC Print trial · Andrea Volpato / M-Film / GC · CC BY-SA 4.0"
         isSpectral(base) -> "Spectral model · Andrea Volpato · CC BY-SA 4.0"
         isModel(base) -> "GC original RGB model · artistic, not calibrated"
@@ -223,6 +235,8 @@ def main():
     data = b"".join(chunks)
     if hashlib.sha256(data[:79*BYTES]).hexdigest() != "5c03a94949eff484dfa3015a0e2d15e88b9b19ddc6f5214481bbb8ccff5c1397":
         raise ValueError("RC2 original stock tables changed")
+    if hashlib.sha256(data[:93*BYTES]).hexdigest() != "b492ee7f669f4b29468099156f272e1da90b418b2f2fdf2c010d9f6d5b0d4900":
+        raise ValueError("RC5 stock tables changed")
     outputs=metadata(rows,data)
     offset=0
     for name,count in asset_chunks(rows):

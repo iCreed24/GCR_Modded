@@ -95,7 +95,7 @@ class FilmSimulationTest {
         assertEquals(custom, FilmRecipe.decode("1,4,-4,3,2,-2,1,-3,4,6500"))
         assertEquals(13, analog.nativeValues().size)
         assertEquals(FilmRecipe(), FilmRecipe.decode("2,0,0,0,0,0,0,0,0,2,0,0,0,0,0"))
-        for (bad in listOf(null, "", "9,0,0,0,0,0,0,0,0,0", "1,98,0,0,0,0,0,0,0,0",
+        for (bad in listOf(null, "", "9,0,0,0,0,0,0,0,0,0", "1,${FilmLutCatalog.LAST+1},0,0,0,0,0,0,0,0",
             "1,0,5,0,0,0,0,0,0,0", "1,0,0,0,0,0,0,0,-1,0", "1,0,0,0,0,0,0,0,x,0", "1,0,0,0,0,0,0,0,0,1000")) {
             assertEquals(FilmRecipe(), FilmRecipe.decode(bad))
         }

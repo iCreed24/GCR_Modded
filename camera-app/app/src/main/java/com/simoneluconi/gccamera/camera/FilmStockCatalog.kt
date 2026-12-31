@@ -124,18 +124,27 @@ object FilmStockCatalog {
     // Distinct IDs keep archived recipes and Quick Load references on their original grade.
     // Hide experimental entries on LUT initialization failure rather than mislabel a fallback.
     val all: List<FilmStock> = originals.flatMap { stock ->
-        val key = stock.key + "print"
-        val base = FilmLutCatalog.baseFor(key)
-        if (FilmLutCatalog.ready && base != null && FilmLutCatalog.isPrint(base)) {
-            listOf(stock, stock.copy(key = key, name = stock.name + " GC Print",
-                recipe = stock.recipe.copy(base = base)))
-        } else listOf(stock)
+        buildList<FilmStock> {
+            add(stock)
+            if (FilmLutCatalog.ready) {
+                for (suffix in listOf("print", "daylight")) {
+                    val key = stock.key + suffix
+                    val base = FilmLutCatalog.baseFor(key) ?: continue
+                    val label = if (suffix == "print") stock.name + " GC Print"
+                        else FilmLutCatalog.label(base) ?: continue
+                    add(stock.copy(key = key, name = label, recipe = stock.recipe.copy(base = base)))
+                }
+            }
+        }
     }
 
     private val byId = all.associateBy { it.id }
     fun proofReference(stock: FilmStock, pinnedId: String?): FilmStock? =
-        find(pinnedId) ?: if (FilmLutCatalog.isPrint(stock.recipe.base))
-            find(stock.id.removeSuffix("print")) else null
+        find(pinnedId) ?: when {
+            FilmLutCatalog.isDaylight(stock.recipe.base) -> find(stock.id.removeSuffix("daylight") + "print")
+            FilmLutCatalog.isPrint(stock.recipe.base) -> find(stock.id.removeSuffix("print"))
+            else -> null
+        }
 
     fun find(id: String?) = id?.let(byId::get)
 }

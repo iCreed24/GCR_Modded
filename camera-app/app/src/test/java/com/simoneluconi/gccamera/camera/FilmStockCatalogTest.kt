@@ -6,10 +6,10 @@ import org.junit.Test
 class FilmStockCatalogTest {
     @Test fun fullCatalogHasIndependentStableIdsAndGrades() {
         val stocks=FilmStockCatalog.all
-        assertEquals(93,stocks.size)
-        assertEquals(93,stocks.map { it.id }.toSet().size)
-        assertEquals(93,stocks.map { it.recipe }.toSet().size)
-        assertEquals(mapOf(StockKind.NEGATIVE to 38,StockKind.SLIDE to 18,StockKind.MONO to 22,
+        assertEquals(96,stocks.size)
+        assertEquals(96,stocks.map { it.id }.toSet().size)
+        assertEquals(96,stocks.map { it.recipe }.toSet().size)
+        assertEquals(mapOf(StockKind.NEGATIVE to 41,StockKind.SLIDE to 18,StockKind.MONO to 22,
             StockKind.CINEMA to 12,StockKind.CROSS to 3),stocks.groupingBy { it.kind }.eachCount())
         for(stock in stocks) {
             assertEquals(stock,FilmStockCatalog.find(stock.id))
@@ -24,8 +24,8 @@ class FilmStockCatalogTest {
     @Test fun lutBasesAreStableAndSurviveSerialization() {
         assertEquals(listOf("portra160","portra800","velvia100","kodachrome64","tmax400","acros100"),
             FilmLutCatalog.keys.take(6))
-        assertEquals(93,FilmLutCatalog.COUNT)
-        assertEquals(93,FilmLutCatalog.labels.size)
+        assertEquals(96,FilmLutCatalog.COUNT)
+        assertEquals(96,FilmLutCatalog.labels.size)
         assertEquals(22,FilmLutCatalog.keys.indices.count { FilmLutCatalog.isMono(it+FilmLutCatalog.FIRST) })
         for ((i,key) in FilmLutCatalog.keys.withIndex()) {
             val recipe=FilmStockCatalog.find("stock:$key")!!.recipe
@@ -34,7 +34,7 @@ class FilmStockCatalogTest {
             assertEquals(0,recipe.contrast)
             assertEquals(0,recipe.saturation)
         }
-        assertEquals(93,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
+        assertEquals(96,FilmStockCatalog.all.count { FilmLutCatalog.isLut(it.recipe.base) })
     }
     @Test fun modelSourcesAndStableIds() {
         val modelKeys=listOf("superia400","velvia50","hp5","trix400","cinestill800t","cinestill400t")
@@ -52,6 +52,22 @@ class FilmStockCatalogTest {
         assertTrue(FilmLutCatalog.isSpectral(83))
         assertEquals("RECIPE",FilmLutCatalog.badge(3))
     }
+    @Test fun daylightComparesAgainstPrintUnlessPinned() {
+        val pinned = FilmStockCatalog.find("stock:velvia50")!!
+        val keys = listOf("gold200", "portra400", "c200")
+        val results = StockBrowserState().browse(null, StockFilter.ALL, "GC Daylight")
+        assertEquals(3, results.size)
+        for ((offset, key) in keys.withIndex()) {
+            val trial = results.single { it.key == key + "daylight" }
+            val parent = FilmStockCatalog.find("stock:" + key + "print")!!
+            assertEquals(98 + offset, trial.recipe.base)
+            assertEquals(parent.recipe.copy(base = trial.recipe.base), trial.recipe)
+            assertEquals(parent, FilmStockCatalog.proofReference(trial, null))
+            assertEquals(pinned, FilmStockCatalog.proofReference(trial, pinned.id))
+            assertEquals("GC DAY", FilmLutCatalog.badge(trial.recipe.base))
+        }
+    }
+
     @Test fun printVariantsKeepLockedOriginalsIndependent() {
         val prints = FilmStockCatalog.all.filter { FilmLutCatalog.isPrint(it.recipe.base) }
         assertEquals(14, prints.size)

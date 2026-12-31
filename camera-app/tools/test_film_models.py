@@ -19,7 +19,7 @@ class ModelTests(unittest.TestCase):
             if row[3]=="bw":
                 self.assertTrue(all(table[i]==table[i+1]==table[i+2] for i in range(0,len(table),3)))
         self.assertEqual(len(set(tables)),6)
-        self.assertEqual(len(rows),93)
+        self.assertEqual(len(rows),96)
         self.assertEqual(pack.asset_names(rows[:79])[-5:],["stocks-59-63.b64","stocks-64-69.b64","stocks-70-75.b64","stocks-76-81.b64","stocks-82-83.b64"])
 
     def test_packed_spectral_tables_match_manifest(self):
